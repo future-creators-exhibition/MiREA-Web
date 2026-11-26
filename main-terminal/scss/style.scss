@@ -5,8 +5,8 @@
 }
 
 body {
-    background-color: #fffafd;
-    color: #5c4d66;
+    background-color: #050508;
+    color: #ffffff;
     font-family: "DIN", "Yu Gothic", "YuGothic", sans-serif;
     overflow: hidden;
     width: 100vw;
@@ -57,15 +57,81 @@ body {
                 font-size: 1.4rem;
                 letter-spacing: 0.25em;
                 font-weight: 500;
-                color: #d96b98;
+                color: #7ef9ff;
                 margin-bottom: 8px;
-                text-shadow: 0 2px 14px rgba(244, 162, 198, 0.45);
+                text-shadow: 0 0 12px rgba(126, 249, 255, 0.5);
             }
 
             .ja {
                 font-size: 0.95rem;
-                letter-spacing: 0.14em;
-                color: #7d6b88;
+                letter-spacing: 0.12em;
+                color: rgba(255, 255, 255, 0.8);
+            }
+        }
+
+        .result-panel {
+            position: absolute;
+            bottom: 6%;
+            right: 5%;
+            z-index: 30;
+            opacity: 0;
+            visibility: hidden;
+            transform: translateY(20px);
+            transition:
+                opacity 0.8s ease,
+                transform 0.8s ease,
+                visibility 0.8s ease;
+
+            &.is-visible {
+                opacity: 1;
+                visibility: visible;
+                transform: translateY(0);
+            }
+
+            .qr-card {
+                display: flex;
+                align-items: center;
+                gap: 20px;
+                background: rgba(15, 18, 28, 0.92);
+                backdrop-filter: blur(12px);
+                border: 1px solid rgba(255, 255, 255, 0.25);
+                padding: 18px 24px;
+                border-radius: 12px;
+                box-shadow: 0 12px 32px rgba(0, 0, 0, 0.8);
+
+                #qrcode {
+                    background: #ffffff;
+                    padding: 8px;
+                    border-radius: 6px;
+                    width: 116px;
+                    height: 116px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex-shrink: 0;
+
+                    img,
+                    canvas {
+                        display: block;
+                        width: 100%;
+                        height: 100%;
+                    }
+                }
+
+                .qr-text {
+                    .title {
+                        font-size: 1rem;
+                        letter-spacing: 0.2em;
+                        color: #ffd49e;
+                        margin-bottom: 6px;
+                    }
+
+                    .desc {
+                        font-size: 0.85rem;
+                        line-height: 1.6;
+                        color: rgba(255, 255, 255, 0.85);
+                    }
+                }
             }
         }
     }
@@ -77,7 +143,7 @@ body {
         z-index: 40;
         font-size: 0.75rem;
         letter-spacing: 0.08em;
-        color: rgba(125, 107, 136, 0.55);
+        color: rgba(255, 255, 255, 0.35);
         pointer-events: none;
     }
 }

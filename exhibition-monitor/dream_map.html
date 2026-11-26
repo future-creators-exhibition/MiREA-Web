@@ -2,10 +2,12 @@
 <html lang="ja">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>MiREA - 3D Dream World</title>
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+        />
+        <title>MiREA - 視えない夢が見える世界</title>
         <link rel="stylesheet" href="scss/dream_map.css" />
-        <!-- Three.js Import Map -->
         <script type="importmap">
             {
                 "imports": {
@@ -16,77 +18,150 @@
         </script>
     </head>
     <body>
-        <main id="world-app">
-            <!-- Three.js 3Dキャンバス -->
-            <div id="canvas-container"></div>
+        <div id="world-app" class="world-app">
+            <!-- 3Dキャンバス -->
+            <div id="canvas-container" class="canvas-container"></div>
 
-            <!-- 左上：ワールド情報HUD -->
-            <header class="hud-top-left">
-                <div class="glass-card">
-                    <p class="en">DREAM NETWORK WORLD</p>
-                    <h1 class="title">MiREA</h1>
-                    <p id="camera-mode-label" class="mode-badge">
-                        EXPLORE MODE（指でドラッグ・ピンチ操作）
-                    </p>
+            <!-- 上部ヘッダーUI -->
+            <header class="hud-header">
+                <div class="hud-brand">
+                    <span class="hud-brand__title">MiREA</span>
+                    <span id="camera-mode-label" class="hud-brand__sub"
+                        >EXPLORE MODE</span
+                    >
+                </div>
+                <div class="hud-actions">
+                    <button
+                        id="btn-open-create"
+                        class="hud-btn hud-btn--accent"
+                        type="button"
+                    >
+                        ＋ 夢を放つ
+                    </button>
+                    <button
+                        id="btn-toggle-camera"
+                        class="hud-btn"
+                        type="button"
+                    >
+                        視点切替
+                    </button>
+                    <button id="btn-menu" class="hud-btn" type="button">
+                        ポケット
+                    </button>
                 </div>
             </header>
 
-            <!-- 右上：ハンバーガーメニューボタン（体験者モード用） -->
-            <button
-                id="btn-menu"
-                class="hamburger-btn"
-                type="button"
-                aria-label="メニューを開く"
-            >
-                <span></span>
-                <span></span>
-                <span></span>
-            </button>
-
-            <!-- 下部：テスト操作パネル（塔の扉から雲を出現させる動作確認用） -->
-            <div class="hud-bottom-controls">
-                <button id="btn-spawn-pink" class="action-btn" type="button">
-                    <span class="dot is-pink"></span>
-                    <span>塔の扉から雲を放つ（ピンク系テスト）</span>
-                </button>
-                <button id="btn-spawn-blue" class="action-btn" type="button">
-                    <span class="dot is-blue"></span>
-                    <span>塔の扉から雲を放つ（ブルー系テスト）</span>
-                </button>
+            <!-- 他の雲をタップしたときの記憶プレビューカード -->
+            <div id="memory-card" class="memory-card" aria-hidden="true">
                 <button
-                    id="btn-toggle-camera"
-                    class="action-btn is-sub"
+                    id="btn-close-memory"
+                    class="memory-card__close"
                     type="button"
                 >
-                    <span>視点切替：探索 / 塔の定点カメラ</span>
+                    ×
                 </button>
+                <div class="memory-card__badge" id="memory-card-color"></div>
+                <img
+                    id="memory-card-img"
+                    class="memory-card__img"
+                    src=""
+                    alt="記憶の断片"
+                />
+                <p id="memory-card-text" class="memory-card__text">
+                    誰かの視えない夢の断片
+                </p>
             </div>
 
-            <!-- ハンバーガーメニュー内ドロワー（持ち物・記憶ポケット） -->
-            <aside id="pocket-drawer" class="pocket-drawer">
-                <div class="drawer-header">
-                    <div>
-                        <p class="en">DREAM POCKET</p>
-                        <h2>集めた夢の記憶</h2>
-                    </div>
+            <!-- 初回アクセス＆新規作成用：画像選択 ➔ スワイプ放流モーダル -->
+            <div id="create-modal" class="create-modal is-open">
+                <div class="create-modal__panel">
                     <button
-                        id="btn-close-drawer"
-                        class="close-btn"
+                        id="btn-close-create"
+                        class="create-modal__close"
                         type="button"
                     >
-                        ×
+                        探索だけ見る
+                    </button>
+
+                    <h1 class="create-modal__title">あなたの夢の断片を選ぶ</h1>
+                    <p class="create-modal__desc">
+                        写真フォルダから1枚選ぶと、その色と記憶をまとった<br />あなただけの「夢雲」が生まれます。
+                    </p>
+
+                    <!-- STEP 1: 画像選択エリア -->
+                    <label class="photo-picker" for="photo-input">
+                        <input
+                            id="photo-input"
+                            type="file"
+                            accept="image/*"
+                            hidden
+                        />
+                        <div
+                            id="photo-placeholder"
+                            class="photo-picker__placeholder"
+                        >
+                            <span class="photo-picker__icon">☁</span>
+                            <span class="photo-picker__label"
+                                >タップして写真を選ぶ</span
+                            >
+                        </div>
+                        <img
+                            id="photo-preview"
+                            class="photo-picker__preview"
+                            src=""
+                            alt="選択した画像"
+                        />
+                    </label>
+
+                    <!-- 一言メモ（任意） -->
+                    <input
+                        id="dream-note-input"
+                        class="dream-note-input"
+                        type="text"
+                        maxlength="30"
+                        placeholder="ひとこと記憶メモ（任意・30文字まで）"
+                    />
+
+                    <!-- STEP 2: ポケモンGO風スワイプ放流エリア -->
+                    <div id="swipe-stage" class="swipe-stage is-disabled">
+                        <div class="swipe-stage__guide">
+                            <span class="swipe-stage__arrows">▲ ▲ ▲</span>
+                            <span id="swipe-guide-text"
+                                >写真を選ぶとスワイプで放てます</span
+                            >
+                        </div>
+                        <div id="swipe-orb" class="swipe-orb">
+                            <img
+                                id="swipe-orb-img"
+                                class="swipe-orb__img"
+                                src=""
+                                alt=""
+                            />
+                        </div>
+                    </div>
+
+                    <!-- 送信中ローディング表示 -->
+                    <div id="sending-overlay" class="sending-overlay">
+                        <div class="sending-overlay__spinner"></div>
+                        <p>塔の扉へ夢を送信中...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ポケット（集めた記憶一覧）ドロワー -->
+            <aside id="pocket-drawer" class="pocket-drawer">
+                <div class="pocket-drawer__header">
+                    <h2>集めた夢の記憶</h2>
+                    <button id="btn-close-drawer" class="hud-btn" type="button">
+                        閉じる
                     </button>
                 </div>
-                <p class="drawer-desc">
-                    あなたの雲がワールドを旅して出会った、他の人の夢の記憶です。
+                <p class="pocket-drawer__hint">
+                    空間に浮かぶ雲をタップすると、誰かの記憶を覗けます。
                 </p>
-                <div id="pocket-list" class="pocket-list">
-                    <p class="empty-msg">
-                        まだ記憶がありません。雲を放って旅に出しましょう。
-                    </p>
-                </div>
+                <div id="pocket-grid" class="pocket-grid"></div>
             </aside>
-        </main>
+        </div>
 
         <script type="module" src="js/dream_map.js"></script>
     </body>
