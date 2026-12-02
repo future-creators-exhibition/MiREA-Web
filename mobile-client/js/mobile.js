@@ -67,13 +67,13 @@ function setupPhotoPicker() {
         swipeOrb.style.boxShadow = `0 8px 22px ${cssHex}, inset 0 0 12px #ffffff`;
         swipeStage.classList.remove("is-disabled");
         swipeGuideText.textContent = "上の空へ向かってスワイプして放つ！";
-        sentBanner.classList.remove("is-visible");
+        if (sentBanner) sentBanner.classList.remove("is-visible");
     });
 
-    document
-        .getElementById("btn-send-another")
-        .addEventListener("click", () => {
-            sentBanner.classList.remove("is-visible");
+    const sendAnotherBtn = document.getElementById("btn-send-another");
+    if (sendAnotherBtn) {
+        sendAnotherBtn.addEventListener("click", () => {
+            if (sentBanner) sentBanner.classList.remove("is-visible");
             photoPreview.classList.remove("is-ready");
             photoPlaceholder.style.display = "flex";
             swipeOrbImg.classList.remove("is-ready");
@@ -82,6 +82,7 @@ function setupPhotoPicker() {
             preparedImageDataUrl = "";
             photoInput.value = "";
         });
+    }
 }
 
 function processSelectedPhoto(file) {
@@ -200,7 +201,6 @@ function setupSwipeGesture() {
 
 async function submitDreamToFirebase() {
     const sendingOverlay = document.getElementById("sending-overlay");
-    const sentBanner = document.getElementById("sent-banner");
     const swipeStage = document.getElementById("swipe-stage");
     const noteInput = document.getElementById("dream-note-input");
 
@@ -214,14 +214,16 @@ async function submitDreamToFirebase() {
             note: noteInput.value.trim() || "視えない夢の断片",
             createdAt: serverTimestamp(),
         });
-        sentBanner.classList.add("is-visible");
         swipeStage.classList.add("is-disabled");
         noteInput.value = "";
+
+        // 送信完了後、そのままスマホ版のドリームマップ3D世界へ移動する
+        window.location.href =
+            "../exhibition-monitor/dream_map.html?mode=explore";
     } catch (err) {
         console.error("保存エラー:", err);
-        alert("送信に失敗しました。電波状況を確認してもう一度お試しください。");
-    } finally {
         sendingOverlay.classList.remove("is-active");
+        alert("送信に失敗しました。電波状況を確認してもう一度お試しください。");
     }
 }
 

@@ -41,9 +41,6 @@
                     >
                         画像を保存する
                     </button>
-                    <a href="index.html" class="btn-secondary"
-                        >自分の夢雲を空へ放つ</a
-                    >
                 </div>
             </section>
         </main>
@@ -71,7 +68,6 @@
                         type: "image/jpeg",
                     });
 
-                    // iOS Safari / Android Chrome の共有シート（画像を保存）に対応している場合
                     if (
                         navigator.canShare &&
                         navigator.canShare({ files: [file] })
@@ -83,7 +79,6 @@
                         return;
                     }
 
-                    // PCや非対応ブラウザ用の直接ダウンロード
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement("a");
                     a.href = url;
