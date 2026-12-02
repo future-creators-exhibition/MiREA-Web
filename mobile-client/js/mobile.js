@@ -7,10 +7,6 @@ import {
     getFirestore,
     collection,
     addDoc,
-    onSnapshot,
-    query,
-    orderBy,
-    limit,
     serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -39,26 +35,8 @@ async function init() {
         console.warn("Auth notice:", err);
     }
 
-    setupTabs();
     setupPhotoPicker();
     setupSwipeGesture();
-    subscribePocketDreams();
-}
-
-function setupTabs() {
-    const buttons = document.querySelectorAll(".tab-nav__btn");
-    const panels = document.querySelectorAll(".tab-panel");
-
-    buttons.forEach((btn) => {
-        btn.addEventListener("click", () => {
-            buttons.forEach((b) => b.classList.remove("is-active"));
-            panels.forEach((p) => p.classList.remove("is-active"));
-            btn.classList.add("is-active");
-            document
-                .getElementById(btn.dataset.target)
-                ?.classList.add("is-active");
-        });
-    });
 }
 
 function setupPhotoPicker() {
@@ -245,42 +223,6 @@ async function submitDreamToFirebase() {
     } finally {
         sendingOverlay.classList.remove("is-active");
     }
-}
-
-function subscribePocketDreams() {
-    const grid = document.getElementById("pocket-grid");
-    const dreamsQuery = query(
-        collection(db, "dreams"),
-        orderBy("createdAt", "desc"),
-        limit(30),
-    );
-
-    onSnapshot(dreamsQuery, (snapshot) => {
-        grid.innerHTML = "";
-        snapshot.forEach((doc) => {
-            const data = doc.data();
-            if (!data.imageUrl) return;
-
-            const item = document.createElement("div");
-            item.className = "pocket-item";
-            item.innerHTML = `
-        <img src="${data.imageUrl}" alt="" />
-        <div class="pocket-item__head">
-          <span class="pocket-item__dot" style="background:${data.colorCss || "#ff8ec2"}"></span>
-          <p>${escapeHtml(data.note || "視えない夢の断片")}</p>
-        </div>
-      `;
-            grid.appendChild(item);
-        });
-    });
-}
-
-function escapeHtml(str) {
-    return str
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
 }
 
 init();
