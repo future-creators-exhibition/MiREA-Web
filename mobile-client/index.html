@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ja">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>MiREA - あなたの夢を放つ</title>
+        <link rel="stylesheet" href="scss/mobile.css" />
+    </head>
+    <body>
+        <main class="mobile-app">
+            <header class="app-header">
+                <div class="app-header__logo">MiREA</div>
+                <p class="app-header__sub">視えない夢が見える世界</p>
+            </header>
+
+            <!-- タブ切替 -->
+            <nav class="tab-nav">
+                <button
+                    class="tab-nav__btn is-active"
+                    data-target="tab-create"
+                    type="button"
+                >
+                    夢雲を放つ
+                </button>
+                <button
+                    class="tab-nav__btn"
+                    data-target="tab-pocket"
+                    type="button"
+                >
+                    みんなの夢
+                </button>
+            </nav>
+
+            <!-- タブ1：夢雲作成＆スワイプ放流 -->
+            <section id="tab-create" class="tab-panel is-active">
+                <div class="card-box">
+                    <h1 class="card-box__title">あなたの夢の断片を選ぶ</h1>
+                    <p class="card-box__desc">
+                        写真フォルダから1枚選ぶと、その色と記憶をまとった<br />あなただけの「夢雲」が生まれます。
+                    </p>
+
+                    <label class="photo-picker" for="photo-input">
+                        <input
+                            id="photo-input"
+                            type="file"
+                            accept="image/*"
+                            hidden
+                        />
+                        <div
+                            id="photo-placeholder"
+                            class="photo-picker__placeholder"
+                        >
+                            <span class="photo-picker__icon">☁</span>
+                            <span class="photo-picker__label"
+                                >タップして写真を選ぶ</span
+                            >
+                        </div>
+                        <img
+                            id="photo-preview"
+                            class="photo-picker__preview"
+                            alt="選択した画像"
+                        />
+                    </label>
+
+                    <input
+                        id="dream-note-input"
+                        class="dream-note-input"
+                        type="text"
+                        maxlength="30"
+                        placeholder="ひとこと記憶メモ（任意・30文字まで）"
+                    />
+
+                    <div id="swipe-stage" class="swipe-stage is-disabled">
+                        <div class="swipe-stage__guide">
+                            <span class="swipe-stage__arrows">▲ ▲ ▲</span>
+                            <span id="swipe-guide-text"
+                                >写真を選ぶとスワイプで放てます</span
+                            >
+                        </div>
+                        <div id="swipe-orb" class="swipe-orb">
+                            <img
+                                id="swipe-orb-img"
+                                class="swipe-orb__img"
+                                alt=""
+                            />
+                        </div>
+                    </div>
+
+                    <div id="sending-overlay" class="sending-overlay">
+                        <div class="sending-overlay__spinner"></div>
+                        <p>中央の塔へ夢を送信中...</p>
+                    </div>
+
+                    <div id="sent-banner" class="sent-banner">
+                        <p class="sent-banner__title">
+                            ✦ 夢雲が空へ旅立ちました！
+                        </p>
+                        <p class="sent-banner__desc">
+                            会場モニターの中央の塔を見てみよう
+                        </p>
+                        <button
+                            id="btn-send-another"
+                            class="btn-outline"
+                            type="button"
+                        >
+                            もう1つ夢を放つ
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- タブ2：みんなの夢一覧（ポケット） -->
+            <section id="tab-pocket" class="tab-panel">
+                <div class="card-box">
+                    <h2 class="card-box__title">空間を漂うみんなの記憶</h2>
+                    <p class="card-box__desc">
+                        会場の空に放たれた他の体験者の夢の断片です。
+                    </p>
+                    <div id="pocket-grid" class="pocket-grid"></div>
+                </div>
+            </section>
+        </main>
+
+        <script type="module" src="js/mobile.js"></script>
+    </body>
+</html>

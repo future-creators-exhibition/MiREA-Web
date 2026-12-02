@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-// Firebase SDK (CDN)
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
     getAuth,
@@ -11,17 +10,12 @@ import {
 import {
     getFirestore,
     collection,
-    addDoc,
     onSnapshot,
     query,
     orderBy,
     limit,
-    serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// ==========================================
-//  Firebase 初期化（MiREA プロジェクト設定）
-// ==========================================
 const firebaseConfig = {
     apiKey: "AIzaSyAlzKMyCT32E_5_JZZI4kHnCut1Qj4I26k",
     authDomain: "mirea-a9dff.firebaseapp.com",
@@ -36,46 +30,30 @@ const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
 
-// ==========================================
-//  設定定数
-// ==========================================
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
 const CLOUD_BASE_SIZE = 0.75;
 const WORLD_MAX_RADIUS = 135;
 
 const urlParams = new URLSearchParams(window.location.search);
-let isMonitorMode = urlParams.get("mode") === "monitor";
+const isExploreMode = urlParams.get("mode") === "explore";
 
-// Three.js 基本オブジェクト
 let scene, camera, renderer, controls;
 let skyUniforms;
 let towerGroup, leftDoor, rightDoor, doorLight;
 let doorOpenProgress = 0;
 let doorKeepOpenTimer = 0;
 
-// 雲アバター＆グループ管理
 let baseCloudTemplate = null;
 let cloudAvatars = [];
 let dreamClusters = [];
 let connectionLinesMesh = null;
 const clock = new THREE.Clock();
 
-// レイキャスター（雲タップ判定用）
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-
-// ユーザー作成データ保持用
-let preparedImageDataUrl = "";
-let preparedHexColor = 0xff8ec2;
-let preparedColorCss = "#ff8ec2";
 const knownDocIds = new Set();
 let isInitialSnapshotLoaded = false;
 
 const CHAT_SYMBOLS = ["♡", "♪", "✦", "✧", "☁"];
 
-// ==========================================
-//  初期化
-// ==========================================
 async function init() {
     const container = document.getElementById("canvas-container");
 
@@ -104,6 +82,13 @@ async function init() {
     controls.maxDistance = 155;
     controls.target.set(0, 5, 0);
 
+    if (isExploreMode) {
+        controls.enabled = true;
+        camera.position.set(18, 16, 38);
+    } else {
+        controls.enabled = false;
+    }
+
     setupLights();
     createAnimatedDreamSky();
     createOzGridGround();
@@ -115,21 +100,12 @@ async function init() {
     initDreamClusters();
     spawnInitialClouds();
 
-    applyCameraMode(isMonitorMode);
-    setupUIEvents();
-    setupSwipeGesture();
-    setupCanvasTapDetection();
-
-    // Firebase匿名認証 ➔ Firestoreリアルタイム同期開始
     await initFirebaseSync();
 
     window.addEventListener("resize", onWindowResize);
     renderer.setAnimationLoop(animate);
 }
 
-// ==========================================
-//  Firebase 認証＆リアルタイム同期
-// ==========================================
 async function initFirebaseSync() {
     try {
         await signInAnonymously(auth);
@@ -140,7 +116,7 @@ async function initFirebaseSync() {
     const dreamsQuery = query(
         collection(db, "dreams"),
         orderBy("createdAt", "desc"),
-        limit(60),
+        limit(80),
     );
 
     onSnapshot(dreamsQuery, (snapshot) => {
@@ -157,23 +133,10 @@ async function initFirebaseSync() {
                         : 0xff8ec2;
 
                 if (!isInitialSnapshotLoaded) {
-                    // 初回ロード時はすでに漂っている雲として配置
-                    spawnExistingUserCloud({
-                        id: docId,
-                        colorHex: hexColor,
-                        colorCss: data.colorCss || "#ff8ec2",
-                        imageUrl: data.imageUrl || "",
-                        note: data.note || "誰かの視えない夢の断片",
-                    });
+                    spawnExistingUserCloud(hexColor);
                 } else {
-                    // リアルタイムに新規投稿された場合は、塔の扉を開いて出現させる！
-                    spawnCloudFromTowerDoor(hexColor, {
-                        id: docId,
-                        colorHex: hexColor,
-                        colorCss: data.colorCss || "#ff8ec2",
-                        imageUrl: data.imageUrl || "",
-                        note: data.note || "生まれたばかりの夢の断片",
-                    });
+                    // スマホから新しい夢が送られた瞬間、塔の扉を開いて出現させる
+                    spawnCloudFromTowerDoor(hexColor);
                 }
             }
         });
@@ -181,9 +144,6 @@ async function initFirebaseSync() {
     });
 }
 
-// ==========================================
-//  ライティング・空・地面・塔
-// ==========================================
 function setupLights() {
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0xffd6e8, 1.35);
     hemiLight.position.set(0, 50, 0);
@@ -395,9 +355,6 @@ function createConnectionLinesObject() {
     scene.add(connectionLinesMesh);
 }
 
-// ==========================================
-//  雲のGLBモデル読み込み＆生成
-// ==========================================
 function loadCloudModel() {
     return new Promise((resolve) => {
         const loader = new GLTFLoader();
@@ -445,7 +402,7 @@ function createFallbackCloudMesh() {
     return group;
 }
 
-function createColoredCloudInstance(tintHexColor, dreamMeta = null) {
+function createColoredCloudInstance(tintHexColor) {
     const wrapper = new THREE.Group();
     const cloudModel = baseCloudTemplate.clone();
     const tintColor = new THREE.Color(tintHexColor);
@@ -460,8 +417,6 @@ function createColoredCloudInstance(tintHexColor, dreamMeta = null) {
             }
             child.material = mat;
         }
-        // タップ判定用にユーザーデータを紐付け
-        child.userData.dreamMeta = dreamMeta;
     });
     wrapper.add(cloudModel);
 
@@ -543,9 +498,6 @@ function createChatBubbleSprite(symbol) {
     );
 }
 
-// ==========================================
-//  グループ拠点＆雲配置
-// ==========================================
 function initDreamClusters() {
     dreamClusters = [];
     const clusterCount = 18;
@@ -569,7 +521,7 @@ function spawnInitialClouds() {
     const sampleColors = [
         0xff8ec2, 0x8cc8ff, 0xc9a6ff, 0xffbe94, 0x94e5c4, 0xffa6d6,
     ];
-    const initialCount = 72;
+    const initialCount = 65;
 
     for (let i = 0; i < initialCount; i++) {
         const col = sampleColors[i % sampleColors.length];
@@ -582,7 +534,7 @@ function spawnInitialClouds() {
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
         const posY = cluster.y + (Math.random() - 0.5) * 2.8;
 
-        const { wrapper, bubbleSprite } = createColoredCloudInstance(col, null);
+        const { wrapper, bubbleSprite } = createColoredCloudInstance(col);
         wrapper.position.set(posX, posY, posZ);
         scene.add(wrapper);
 
@@ -604,7 +556,7 @@ function spawnInitialClouds() {
     }
 }
 
-function spawnExistingUserCloud(dreamMeta) {
+function spawnExistingUserCloud(hexColor) {
     const clusterIdx = Math.floor(Math.random() * dreamClusters.length);
     const cluster = dreamClusters[clusterIdx];
     const localAngle = Math.random() * Math.PI * 2;
@@ -613,10 +565,7 @@ function spawnExistingUserCloud(dreamMeta) {
     const posZ = cluster.z + Math.sin(localAngle) * localDist;
     const posY = cluster.y + (Math.random() - 0.5) * 2.4;
 
-    const { wrapper, bubbleSprite } = createColoredCloudInstance(
-        dreamMeta.colorHex,
-        dreamMeta,
-    );
+    const { wrapper, bubbleSprite } = createColoredCloudInstance(hexColor);
     wrapper.position.set(posX, posY, posZ);
     scene.add(wrapper);
 
@@ -637,16 +586,10 @@ function spawnExistingUserCloud(dreamMeta) {
     });
 }
 
-export function spawnCloudFromTowerDoor(
-    tintHexColor = 0xff8ec2,
-    dreamMeta = null,
-) {
-    doorKeepOpenTimer = 3.0;
+function spawnCloudFromTowerDoor(tintHexColor = 0xff8ec2) {
+    doorKeepOpenTimer = 3.2;
 
-    const { wrapper, bubbleSprite } = createColoredCloudInstance(
-        tintHexColor,
-        dreamMeta,
-    );
+    const { wrapper, bubbleSprite } = createColoredCloudInstance(tintHexColor);
     wrapper.position.set(0, 3.0, 3.4);
     wrapper.scale.setScalar(0.25);
     scene.add(wrapper);
@@ -682,221 +625,6 @@ export function spawnCloudFromTowerDoor(
     });
 }
 
-// ==========================================
-//  画像リサイズ＆メインカラー自動抽出
-// ==========================================
-function processSelectedPhoto(file) {
-    return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            const img = new Image();
-            img.onload = () => {
-                // 220x220pxの正方形アイコンにリサイズ（Firestore保存用に超軽量化）
-                const size = 220;
-                const canvas = document.createElement("canvas");
-                canvas.width = size;
-                canvas.height = size;
-                const ctx = canvas.getContext("2d");
-
-                const minSide = Math.min(img.width, img.height);
-                const sx = (img.width - minSide) / 2;
-                const sy = (img.height - minSide) / 2;
-                ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-
-                const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-
-                // ピクセルから鮮やかな代表色を抽出
-                const imgData = ctx.getImageData(0, 0, size, size).data;
-                let bestR = 255,
-                    bestG = 142,
-                    bestB = 194;
-                let maxScore = -1;
-
-                for (let i = 0; i < imgData.length; i += 16) {
-                    const r = imgData[i];
-                    const g = imgData[i + 1];
-                    const b = imgData[i + 2];
-                    const max = Math.max(r, g, b);
-                    const min = Math.min(r, g, b);
-                    const sat = max === 0 ? 0 : (max - min) / max;
-                    const bright = max / 255;
-                    // 暗すぎず白飛びしていない彩度の高い色を優先
-                    if (bright > 0.22 && bright < 0.96) {
-                        const score = sat * 1.5 + bright * 0.4;
-                        if (score > maxScore) {
-                            maxScore = score;
-                            bestR = r;
-                            bestG = g;
-                            bestB = b;
-                        }
-                    }
-                }
-
-                // パステル調に少し明るく補正
-                const finalR = Math.round(bestR * 0.8 + 255 * 0.2);
-                const finalG = Math.round(bestG * 0.8 + 255 * 0.2);
-                const finalB = Math.round(bestB * 0.8 + 255 * 0.2);
-
-                const hexNum = (finalR << 16) | (finalG << 8) | finalB;
-                const cssHex = `#${hexNum.toString(16).padStart(6, "0")}`;
-
-                resolve({ dataUrl, hexNum, cssHex });
-            };
-            img.src = e.target.result;
-        };
-        reader.readAsDataURL(file);
-    });
-}
-
-// ==========================================
-//  ポケモンGO風スワイプ放流ジェスチャー
-// ==========================================
-function setupSwipeGesture() {
-    const stage = document.getElementById("swipe-stage");
-    const orb = document.getElementById("swipe-orb");
-    let startY = 0;
-    let currentY = 0;
-    let isDragging = false;
-
-    const onDown = (clientY) => {
-        if (stage.classList.contains("is-disabled")) return;
-        isDragging = true;
-        startY = clientY;
-        currentY = 0;
-        orb.style.transition = "none";
-    };
-
-    const onMove = (clientY) => {
-        if (!isDragging) return;
-        currentY = Math.min(0, clientY - startY); // 上方向（マイナス）のみ移動
-        const scale = Math.max(0.55, 1 + currentY / 260);
-        orb.style.transform = `translateY(${currentY}px) scale(${scale})`;
-    };
-
-    const onUp = async () => {
-        if (!isDragging) return;
-        isDragging = false;
-
-        // 75px以上上にスワイプされたら「放流成功」
-        if (currentY < -75 && preparedImageDataUrl) {
-            orb.style.transition =
-                "transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s";
-            orb.style.transform = "translateY(-220px) scale(0.2)";
-            orb.style.opacity = "0";
-
-            await submitDreamToFirebase();
-
-            // 次回開いたとき用にリセット
-            setTimeout(() => {
-                orb.style.transition = "none";
-                orb.style.transform = "translateY(0) scale(1)";
-                orb.style.opacity = "1";
-            }, 500);
-        } else {
-            // 距離が足りなければ元の位置へバウンドして戻る
-            orb.style.transition =
-                "transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)";
-            orb.style.transform = "translateY(0) scale(1)";
-        }
-    };
-
-    orb.addEventListener("pointerdown", (e) => {
-        orb.setPointerCapture(e.pointerId);
-        onDown(e.clientY);
-    });
-    orb.addEventListener("pointermove", (e) => onMove(e.clientY));
-    orb.addEventListener("pointerup", onUp);
-    orb.addEventListener("pointercancel", onUp);
-}
-
-async function submitDreamToFirebase() {
-    const sendingOverlay = document.getElementById("sending-overlay");
-    const createModal = document.getElementById("create-modal");
-    const noteInput = document.getElementById("dream-note-input");
-
-    sendingOverlay.classList.add("is-active");
-
-    try {
-        await addDoc(collection(db, "dreams"), {
-            imageUrl: preparedImageDataUrl,
-            colorHex: preparedHexColor,
-            colorCss: preparedColorCss,
-            note: noteInput.value.trim() || "視えない夢の断片",
-            createdAt: serverTimestamp(),
-        });
-    } catch (err) {
-        console.error("Firestore保存エラー:", err);
-        // 万が一通信エラーでもローカル演出は動かす
-        spawnCloudFromTowerDoor(preparedHexColor, {
-            colorHex: preparedHexColor,
-            colorCss: preparedColorCss,
-            imageUrl: preparedImageDataUrl,
-            note: noteInput.value.trim() || "あなたの夢の断片",
-        });
-    } finally {
-        sendingOverlay.classList.remove("is-active");
-        createModal.classList.remove("is-open");
-        noteInput.value = "";
-    }
-}
-
-// ==========================================
-//  3D空間の雲タップ判定＆ポケット保存
-// ==========================================
-function setupCanvasTapDetection() {
-    const canvas = renderer.domElement;
-    let downX = 0,
-        downY = 0;
-
-    canvas.addEventListener("pointerdown", (e) => {
-        downX = e.clientX;
-        downY = e.clientY;
-    });
-
-    canvas.addEventListener("pointerup", (e) => {
-        // ドラッグ操作（カメラ回転）と区別するため移動量が少ないときだけタップ判定
-        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) return;
-
-        pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-        pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-
-        raycaster.setFromCamera(pointer, camera);
-        const intersects = raycaster.intersectObjects(scene.children, true);
-
-        for (const hit of intersects) {
-            if (hit.object.userData && hit.object.userData.dreamMeta) {
-                showMemoryCard(hit.object.userData.dreamMeta);
-                break;
-            }
-        }
-    });
-}
-
-function showMemoryCard(meta) {
-    const card = document.getElementById("memory-card");
-    const img = document.getElementById("memory-card-img");
-    const text = document.getElementById("memory-card-text");
-    const badge = document.getElementById("memory-card-color");
-
-    img.src = meta.imageUrl;
-    text.textContent = meta.note;
-    badge.style.backgroundColor = meta.colorCss;
-    card.classList.add("is-visible");
-
-    // ポケット一覧にも追加
-    const grid = document.getElementById("pocket-grid");
-    if (!grid.querySelector(`[data-id="${meta.id}"]`)) {
-        const item = document.createElement("div");
-        item.className = "pocket-item";
-        item.dataset.id = meta.id || String(Date.now());
-        item.innerHTML = `<img src="${meta.imageUrl}" alt="" /><p>${meta.note}</p>`;
-        grid.prepend(item);
-    }
-}
-
-// ==========================================
-//  毎フレーム更新
-// ==========================================
 function animate() {
     const delta = clock.getDelta();
     const elapsed = clock.getElapsedTime();
@@ -930,15 +658,15 @@ function animate() {
 
     updateCloudAvatars(delta, elapsed);
 
-    if (isMonitorMode) {
+    if (isExploreMode) {
+        controls.update();
+    } else {
         camera.position.set(
             Math.sin(elapsed * 0.22) * 1.6,
             8.2 + Math.cos(elapsed * 0.28) * 0.35,
             23.5,
         );
         camera.lookAt(0, 5.0, 2);
-    } else {
-        controls.update();
     }
 
     renderer.render(scene, camera);
@@ -1096,90 +824,6 @@ function updateCloudAvatars(delta, elapsed) {
 
     connectionLinesMesh.geometry.setDrawRange(0, lineVertexCount);
     connectionLinesMesh.geometry.attributes.position.needsUpdate = true;
-}
-
-// ==========================================
-//  UIイベント＆カメラモード
-// ==========================================
-function applyCameraMode(monitor) {
-    isMonitorMode = monitor;
-    const appEl = document.getElementById("world-app");
-    const labelEl = document.getElementById("camera-mode-label");
-
-    if (isMonitorMode) {
-        appEl.classList.add("is-monitor-mode");
-        controls.enabled = false;
-        labelEl.textContent = "MONITOR MODE（塔の定点カメラ）";
-    } else {
-        appEl.classList.remove("is-monitor-mode");
-        controls.enabled = true;
-        camera.position.set(18, 16, 38);
-        controls.target.set(0, 5, 0);
-        labelEl.textContent = "EXPLORE MODE（指でドラッグ・雲をタップ）";
-    }
-}
-
-function setupUIEvents() {
-    const photoInput = document.getElementById("photo-input");
-    const photoPreview = document.getElementById("photo-preview");
-    const photoPlaceholder = document.getElementById("photo-placeholder");
-    const swipeStage = document.getElementById("swipe-stage");
-    const swipeOrb = document.getElementById("swipe-orb");
-    const swipeOrbImg = document.getElementById("swipe-orb-img");
-    const swipeGuideText = document.getElementById("swipe-guide-text");
-
-    photoInput.addEventListener("change", async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-
-        const { dataUrl, hexNum, cssHex } = await processSelectedPhoto(file);
-        preparedImageDataUrl = dataUrl;
-        preparedHexColor = hexNum;
-        preparedColorCss = cssHex;
-
-        photoPreview.src = dataUrl;
-        photoPreview.classList.add("is-ready");
-        photoPlaceholder.style.display = "none";
-
-        swipeOrbImg.src = dataUrl;
-        swipeOrb.style.boxShadow = `0 8px 22px ${cssHex}, inset 0 0 12px #ffffff`;
-        swipeStage.classList.remove("is-disabled");
-        swipeGuideText.textContent = "上の空へ向かってスワイプして放つ！";
-    });
-
-    const createModal = document.getElementById("create-modal");
-    document.getElementById("btn-open-create").addEventListener("click", () => {
-        createModal.classList.add("is-open");
-    });
-    document
-        .getElementById("btn-close-create")
-        .addEventListener("click", () => {
-            createModal.classList.remove("is-open");
-        });
-
-    document
-        .getElementById("btn-toggle-camera")
-        .addEventListener("click", () => {
-            applyCameraMode(!isMonitorMode);
-        });
-
-    const drawer = document.getElementById("pocket-drawer");
-    document.getElementById("btn-menu").addEventListener("click", () => {
-        drawer.classList.add("is-open");
-    });
-    document
-        .getElementById("btn-close-drawer")
-        .addEventListener("click", () => {
-            drawer.classList.remove("is-open");
-        });
-
-    document
-        .getElementById("btn-close-memory")
-        .addEventListener("click", () => {
-            document
-                .getElementById("memory-card")
-                .classList.remove("is-visible");
-        });
 }
 
 function onWindowResize() {
