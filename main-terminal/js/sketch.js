@@ -6,8 +6,8 @@ const TOTAL_IMAGES = 45;
 const IMAGE_DIR = "assets/collage/";
 const IMAGE_PREFIX = "collage";
 const IMAGE_EXT = ".jpg";
-const BASE_SHARE_URL = "https://mirea-dream-map.example.com/view?id=";
-
+const BASE_SHARE_URL =
+    "https://future-creators-exhibition.github.io/MiREA-Web/mobile-client/dream_map_view.html?id=";
 let collageImages = [];
 let unusedIndices = [];
 let currentImage = null;
