@@ -49,12 +49,17 @@ let dreamClusters = [];
 let connectionLinesMesh = null;
 const clock = new THREE.Clock();
 
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
 const knownDocIds = new Set();
+const savedPocketIds = new Set();
 let isInitialSnapshotLoaded = false;
 
 const CHAT_SYMBOLS = ["♡", "♪", "✦", "✧", "☁"];
 
 async function init() {
+    const appEl = document.getElementById("world-app");
     const container = document.getElementById("canvas-container");
 
     scene = new THREE.Scene();
@@ -83,9 +88,13 @@ async function init() {
     controls.target.set(0, 5, 0);
 
     if (isExploreMode) {
+        appEl.classList.remove("is-monitor-mode");
         controls.enabled = true;
-        camera.position.set(18, 16, 38);
+        camera.position.set(14, 12, 28);
+        setupExploreUI();
+        setupCanvasTapDetection();
     } else {
+        appEl.classList.add("is-monitor-mode");
         controls.enabled = false;
     }
 
@@ -120,7 +129,7 @@ async function initFirebaseSync() {
     );
 
     onSnapshot(dreamsQuery, (snapshot) => {
-        snapshot.docChanges().forEach((change) => {
+        snapshot.docChanges().forEach((change, index) => {
             if (change.type === "added") {
                 const docId = change.doc.id;
                 if (knownDocIds.has(docId)) return;
@@ -131,12 +140,28 @@ async function initFirebaseSync() {
                     typeof data.colorHex === "number"
                         ? data.colorHex
                         : 0xff8ec2;
+                const dreamMeta = {
+                    id: docId,
+                    colorHex: hexColor,
+                    colorCss: data.colorCss || "#ff8ec2",
+                    imageUrl: data.imageUrl || "",
+                    note: data.note || "視えない夢の断片",
+                };
+
+                // 最新の1件（自分が放った直後の夢）を自動で持ち物に入れておく
+                if (
+                    isExploreMode &&
+                    !isInitialSnapshotLoaded &&
+                    index === 0 &&
+                    dreamMeta.imageUrl
+                ) {
+                    addToPocket(dreamMeta);
+                }
 
                 if (!isInitialSnapshotLoaded) {
-                    spawnExistingUserCloud(hexColor);
+                    spawnExistingUserCloud(dreamMeta);
                 } else {
-                    // スマホから新しい夢が送られた瞬間、塔の扉を開いて出現させる
-                    spawnCloudFromTowerDoor(hexColor);
+                    spawnCloudFromTowerDoor(hexColor, dreamMeta);
                 }
             }
         });
@@ -402,7 +427,7 @@ function createFallbackCloudMesh() {
     return group;
 }
 
-function createColoredCloudInstance(tintHexColor) {
+function createColoredCloudInstance(tintHexColor, dreamMeta = null) {
     const wrapper = new THREE.Group();
     const cloudModel = baseCloudTemplate.clone();
     const tintColor = new THREE.Color(tintHexColor);
@@ -416,6 +441,9 @@ function createColoredCloudInstance(tintHexColor) {
                 mat.emissiveIntensity = 0.38;
             }
             child.material = mat;
+        }
+        if (dreamMeta) {
+            child.userData.dreamMeta = dreamMeta;
         }
     });
     wrapper.add(cloudModel);
@@ -521,7 +549,7 @@ function spawnInitialClouds() {
     const sampleColors = [
         0xff8ec2, 0x8cc8ff, 0xc9a6ff, 0xffbe94, 0x94e5c4, 0xffa6d6,
     ];
-    const initialCount = 65;
+    const initialCount = 60;
 
     for (let i = 0; i < initialCount; i++) {
         const col = sampleColors[i % sampleColors.length];
@@ -534,7 +562,7 @@ function spawnInitialClouds() {
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
         const posY = cluster.y + (Math.random() - 0.5) * 2.8;
 
-        const { wrapper, bubbleSprite } = createColoredCloudInstance(col);
+        const { wrapper, bubbleSprite } = createColoredCloudInstance(col, null);
         wrapper.position.set(posX, posY, posZ);
         scene.add(wrapper);
 
@@ -556,7 +584,7 @@ function spawnInitialClouds() {
     }
 }
 
-function spawnExistingUserCloud(hexColor) {
+function spawnExistingUserCloud(dreamMeta) {
     const clusterIdx = Math.floor(Math.random() * dreamClusters.length);
     const cluster = dreamClusters[clusterIdx];
     const localAngle = Math.random() * Math.PI * 2;
@@ -565,7 +593,10 @@ function spawnExistingUserCloud(hexColor) {
     const posZ = cluster.z + Math.sin(localAngle) * localDist;
     const posY = cluster.y + (Math.random() - 0.5) * 2.4;
 
-    const { wrapper, bubbleSprite } = createColoredCloudInstance(hexColor);
+    const { wrapper, bubbleSprite } = createColoredCloudInstance(
+        dreamMeta.colorHex,
+        dreamMeta,
+    );
     wrapper.position.set(posX, posY, posZ);
     scene.add(wrapper);
 
@@ -586,10 +617,13 @@ function spawnExistingUserCloud(hexColor) {
     });
 }
 
-function spawnCloudFromTowerDoor(tintHexColor = 0xff8ec2) {
+function spawnCloudFromTowerDoor(tintHexColor = 0xff8ec2, dreamMeta = null) {
     doorKeepOpenTimer = 3.2;
 
-    const { wrapper, bubbleSprite } = createColoredCloudInstance(tintHexColor);
+    const { wrapper, bubbleSprite } = createColoredCloudInstance(
+        tintHexColor,
+        dreamMeta,
+    );
     wrapper.position.set(0, 3.0, 3.4);
     wrapper.scale.setScalar(0.25);
     scene.add(wrapper);
@@ -623,6 +657,102 @@ function spawnCloudFromTowerDoor(tintHexColor = 0xff8ec2) {
         chatTimer: 0,
         chatPartner: null,
     });
+}
+
+// ==========================================
+//  体験者スマホ用：UI・雲タップ・持ち物保存
+// ==========================================
+function setupExploreUI() {
+    const drawer = document.getElementById("pocket-drawer");
+    document.getElementById("btn-pocket")?.addEventListener("click", () => {
+        drawer.classList.add("is-open");
+    });
+    document
+        .getElementById("btn-close-drawer")
+        ?.addEventListener("click", () => {
+            drawer.classList.remove("is-open");
+        });
+    document
+        .getElementById("btn-close-memory")
+        ?.addEventListener("click", () => {
+            document
+                .getElementById("memory-card")
+                .classList.remove("is-visible");
+        });
+}
+
+function setupCanvasTapDetection() {
+    const canvas = renderer.domElement;
+    let downX = 0;
+    let downY = 0;
+
+    canvas.addEventListener("pointerdown", (e) => {
+        downX = e.clientX;
+        downY = e.clientY;
+    });
+
+    canvas.addEventListener("pointerup", (e) => {
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return;
+
+        pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+        pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+        raycaster.setFromCamera(pointer, camera);
+        const intersects = raycaster.intersectObjects(scene.children, true);
+
+        for (const hit of intersects) {
+            if (hit.object.userData && hit.object.userData.dreamMeta) {
+                const meta = hit.object.userData.dreamMeta;
+                if (meta.imageUrl) {
+                    showMemoryCard(meta);
+                    addToPocket(meta);
+                }
+                break;
+            }
+        }
+    });
+}
+
+function showMemoryCard(meta) {
+    const card = document.getElementById("memory-card");
+    const img = document.getElementById("memory-card-img");
+    const text = document.getElementById("memory-card-text");
+    const badge = document.getElementById("memory-card-color");
+
+    img.src = meta.imageUrl;
+    text.textContent = meta.note;
+    badge.style.backgroundColor = meta.colorCss;
+    card.classList.add("is-visible");
+}
+
+function addToPocket(meta) {
+    if (!meta.id || savedPocketIds.has(meta.id)) return;
+    savedPocketIds.add(meta.id);
+
+    const countEl = document.getElementById("pocket-count");
+    if (countEl) countEl.textContent = String(savedPocketIds.size);
+
+    const grid = document.getElementById("pocket-grid");
+    if (!grid) return;
+
+    const item = document.createElement("div");
+    item.className = "pocket-item";
+    item.innerHTML = `
+    <img src="${meta.imageUrl}" alt="" />
+    <div class="pocket-item__meta">
+      <span class="pocket-item__dot" style="background:${meta.colorCss}"></span>
+      <p>${escapeHtml(meta.note)}</p>
+    </div>
+  `;
+    grid.prepend(item);
+}
+
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
 }
 
 function animate() {

@@ -1,3 +1,4 @@
+@charset "UTF-8";
 * {
   box-sizing: border-box;
   margin: 0;
@@ -9,7 +10,10 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
   background-color: #fff0f7;
+  color: #4a3545;
+  touch-action: none;
 }
 
 .world-app {
@@ -17,9 +21,227 @@ body {
   width: 100%;
   height: 100%;
 }
-.world-app .canvas-container {
+.world-app.is-monitor-mode .hud-header,
+.world-app.is-monitor-mode .memory-card,
+.world-app.is-monitor-mode .pocket-drawer {
+  display: none;
+}
+
+.canvas-container {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+.hud-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  pointer-events: none;
+}
+.hud-header .hud-brand {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(10px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 150, 190, 0.45);
+  display: flex;
+  flex-direction: column;
+}
+.hud-header .hud-brand__title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #c95b8b;
+}
+.hud-header .hud-brand__sub {
+  font-size: 10px;
+  color: #8c6d82;
+}
+.hud-header .hud-actions {
+  pointer-events: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.hud-btn {
+  -webkit-appearance: none;
+     -moz-appearance: none;
+          appearance: none;
+  text-decoration: none;
+  border: 1px solid rgba(235, 140, 185, 0.55);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  color: #6b485e;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 9px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease;
+}
+.hud-btn:active {
+  transform: scale(0.95);
+}
+.hud-btn--accent {
+  background: linear-gradient(135deg, #ff8ec2, #c9a6ff);
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 4px 12px rgba(220, 120, 175, 0.35);
+}
+
+/* 記憶プレビューカード */
+.memory-card {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translate(-50%, 150%);
+  z-index: 15;
+  width: calc(100% - 32px);
+  max-width: 340px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(14px);
+  border-radius: 24px;
+  padding: 18px 16px;
+  border: 1px solid rgba(240, 150, 190, 0.55);
+  box-shadow: 0 12px 32px rgba(180, 100, 145, 0.24);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.memory-card.is-visible {
+  transform: translate(-50%, 0);
+}
+.memory-card__close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(240, 215, 230, 0.65);
+  color: #6b485e;
+  font-size: 16px;
+  cursor: pointer;
+}
+.memory-card__badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+.memory-card__img {
+  width: 150px;
+  height: 150px;
+  -o-object-fit: cover;
+     object-fit: cover;
+  border-radius: 18px;
+  border: 2px solid #ffe3f0;
+}
+.memory-card__text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #593b4f;
+  text-align: center;
+  line-height: 1.5;
+}
+.memory-card__saved {
+  font-size: 11px;
+  font-weight: 700;
+  color: #c95b8b;
+  background: #fff0f7;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+/* 持ち物ドロワー */
+.pocket-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  width: 85%;
+  max-width: 350px;
+  background: rgba(255, 248, 252, 0.96);
+  backdrop-filter: blur(16px);
+  border-left: 1px solid rgba(240, 150, 190, 0.45);
+  padding: 20px 16px;
+  transform: translateX(100%);
+  transition: transform 0.3s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pocket-drawer.is-open {
+  transform: translateX(0);
+}
+.pocket-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pocket-drawer__header h2 {
+  font-size: 16px;
+  color: #c95b8b;
+}
+.pocket-drawer__hint {
+  font-size: 11px;
+  color: #8c6d82;
+  line-height: 1.5;
+}
+
+.pocket-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+.pocket-grid .pocket-item {
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 8px;
+  border: 1px solid #f5d0e2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pocket-grid .pocket-item img {
+  width: 100%;
+  aspect-ratio: 1/1;
+  -o-object-fit: cover;
+     object-fit: cover;
+  border-radius: 10px;
+}
+.pocket-grid .pocket-item__meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.pocket-grid .pocket-item__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.pocket-grid .pocket-item p {
+  font-size: 11px;
+  color: #593b4f;
+  word-break: break-all;
 }/*# sourceMappingURL=dream_map.css.map */

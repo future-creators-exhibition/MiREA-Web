@@ -2,8 +2,11 @@
 <html lang="ja">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>MiREA - Exhibition Monitor</title>
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+        />
+        <title>MiREA - 視えない夢が見える世界</title>
         <link rel="stylesheet" href="scss/dream_map.css" />
         <script type="importmap">
             {
@@ -15,8 +18,62 @@
         </script>
     </head>
     <body>
-        <div id="world-app" class="world-app">
+        <div id="world-app" class="world-app is-monitor-mode">
             <div id="canvas-container" class="canvas-container"></div>
+
+            <!-- 体験者スマホ（?mode=explore）でのみ表示されるUI -->
+            <header class="hud-header">
+                <div class="hud-brand">
+                    <span class="hud-brand__title">MiREA</span>
+                    <span class="hud-brand__sub">雲をタップして記憶を覗く</span>
+                </div>
+                <div class="hud-actions">
+                    <a
+                        href="../mobile-client/index.html"
+                        class="hud-btn hud-btn--accent"
+                        >＋ 夢を放つ</a
+                    >
+                    <button id="btn-pocket" class="hud-btn" type="button">
+                        持ち物 (<span id="pocket-count">0</span>)
+                    </button>
+                </div>
+            </header>
+
+            <!-- 空間の雲をタップしたときの記憶プレビューカード -->
+            <div id="memory-card" class="memory-card" aria-hidden="true">
+                <button
+                    id="btn-close-memory"
+                    class="memory-card__close"
+                    type="button"
+                >
+                    ×
+                </button>
+                <div class="memory-card__badge" id="memory-card-color"></div>
+                <img
+                    id="memory-card-img"
+                    class="memory-card__img"
+                    src=""
+                    alt="記憶の断片"
+                />
+                <p id="memory-card-text" class="memory-card__text">
+                    誰かの視えない夢の断片
+                </p>
+                <span class="memory-card__saved">✦ 持ち物に保存しました</span>
+            </div>
+
+            <!-- 持ち物（集めた夢・自分の夢）ドロワー -->
+            <aside id="pocket-drawer" class="pocket-drawer">
+                <div class="pocket-drawer__header">
+                    <h2>持ち物・集めた夢</h2>
+                    <button id="btn-close-drawer" class="hud-btn" type="button">
+                        閉じる
+                    </button>
+                </div>
+                <p class="pocket-drawer__hint">
+                    空間に浮かぶ雲をタップすると、その人の記憶を持ち物に集められます。
+                </p>
+                <div id="pocket-grid" class="pocket-grid"></div>
+            </aside>
         </div>
 
         <script type="module" src="js/dream_map.js"></script>
