@@ -58,6 +58,7 @@ const clock = new THREE.Clock();
 const knownDocIds = new Set();
 const savedPocketIds = new Set();
 const otherDreamsPool = [];
+const sharedMistUniforms = [];
 let isInitialSnapshotLoaded = false;
 let toastTimeoutId = null;
 
@@ -441,21 +442,25 @@ function createFallbackCloudMesh() {
 }
 
 // ==========================================
-//  内側の雲形3色ぼかしグラデーションシェーダー
+//  強くぼかした「モヤ（霧）グラデーション」内部シェーダー
 // ==========================================
-function createInnerCloudBlobMaterial(paletteHex) {
+function createInnerMistBlobMaterial(paletteHex) {
     const col1 = new THREE.Color(paletteHex[0] || 0xff8ec2);
     const col2 = new THREE.Color(paletteHex[1] || 0xc9a6ff);
     const col3 = new THREE.Color(paletteHex[2] || 0xffe49e);
 
+    const uniforms = {
+        uTime: { value: Math.random() * 20 },
+        uColor1: { value: col1 },
+        uColor2: { value: col2 },
+        uColor3: { value: col3 },
+    };
+    sharedMistUniforms.push(uniforms);
+
     return new THREE.ShaderMaterial({
-        uniforms: {
-            uColor1: { value: col1 },
-            uColor2: { value: col2 },
-            uColor3: { value: col3 },
-        },
+        uniforms,
         transparent: true,
-        depthWrite: true,
+        depthWrite: false,
         vertexShader: `
       varying vec3 vLocalPos;
       varying vec3 vNormal;
@@ -470,6 +475,7 @@ function createInnerCloudBlobMaterial(paletteHex) {
       }
     `,
         fragmentShader: `
+      uniform float uTime;
       uniform vec3 uColor1;
       uniform vec3 uColor2;
       uniform vec3 uColor3;
@@ -479,35 +485,39 @@ function createInnerCloudBlobMaterial(paletteHex) {
       varying vec3 vViewDir;
 
       void main() {
-        // 雲の立体座標に応じて3つの抽出色がぼんやりマーブル状に溶け合う
-        float mixA = smoothstep(-0.28, 0.28, vLocalPos.x * 1.4 + vLocalPos.y * 0.8);
-        float mixB = smoothstep(-0.25, 0.25, vLocalPos.y * 1.5 - vLocalPos.z * 1.1);
+        // 霧（モヤ）のようにゆるやかにゆらぎながら3色が溶け合う
+        float mistWave1 = sin(vLocalPos.x * 3.2 + uTime * 0.65) * 0.14
+                        + cos(vLocalPos.y * 2.8 - uTime * 0.5) * 0.14;
+        float mistWave2 = sin(vLocalPos.z * 3.0 + uTime * 0.55) * 0.14
+                        + cos(vLocalPos.x * 2.4 + uTime * 0.45) * 0.12;
+
+        float mixA = smoothstep(-0.35, 0.35, vLocalPos.x * 1.1 + vLocalPos.y * 0.7 + mistWave1);
+        float mixB = smoothstep(-0.32, 0.32, vLocalPos.y * 1.2 - vLocalPos.z * 0.9 + mistWave2);
 
         vec3 blended = mix(uColor1, uColor2, mixA);
-        blended = mix(blended, uColor3, mixB * 0.72);
+        blended = mix(blended, uColor3, mixB * 0.75);
 
-        // 中心付近ほどぽわっと明るく発光する
+        // 中心はふわっと淡く光り、フチは完全にモヤのように溶ける
         float ndotv = clamp(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
-        blended = mix(blended, vec3(1.0, 0.98, 0.94), pow(ndotv, 2.6) * 0.35);
+        blended = mix(blended, vec3(1.0, 0.98, 0.96), pow(ndotv, 2.2) * 0.42);
 
-        // 輪郭を少しだけ柔らかくぼかす
-        float edgeSoft = smoothstep(0.05, 0.55, ndotv);
-        gl_FragColor = vec4(blended, 0.65 + edgeSoft * 0.3);
+        float mistFade = smoothstep(0.12, 0.78, ndotv);
+        gl_FragColor = vec4(blended, mistFade * 0.72);
       }
     `,
     });
 }
 
 // ==========================================
-//  外側の「すりガラス膜」シェーダー（やや不透明で輪郭が白い膜）
+//  外側の「やや不透明なすりガラスの膜」シェーダー
 // ==========================================
 function createOuterFrostedMembraneMaterial(tintColor, isMine) {
     return new THREE.ShaderMaterial({
         uniforms: {
             uTintColor: { value: tintColor },
             uMembraneColor: { value: new THREE.Color(0xffffff) },
-            uInnerAlpha: { value: isMine ? 0.32 : 0.38 }, // すりガラスのやや不透明な曇り具合
-            uRimAlpha: { value: isMine ? 0.94 : 0.88 }, // 外側の膜の白いくっきり感
+            uInnerAlpha: { value: isMine ? 0.44 : 0.48 }, // 強めに曇らせて中の色をモヤ状に透かす
+            uRimAlpha: { value: isMine ? 0.96 : 0.92 }, // 外側の膜はしっかり白く包む
         },
         transparent: true,
         depthWrite: false,
@@ -533,11 +543,10 @@ function createOuterFrostedMembraneMaterial(tintColor, isMine) {
 
       void main() {
         float ndotv = clamp(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
-        // 輪郭にかけて膜が厚くなるフレネル計算
-        float rim = pow(1.0 - ndotv, 1.45);
+        float rim = pow(1.0 - ndotv, 1.35);
 
-        vec3 glassTint = mix(uTintColor, vec3(1.0), 0.65);
-        vec3 col = mix(glassTint, uMembraneColor, rim * 0.9);
+        vec3 glassTint = mix(uTintColor, vec3(1.0), 0.72);
+        vec3 col = mix(glassTint, uMembraneColor, rim * 0.92);
         float alpha = mix(uInnerAlpha, uRimAlpha, rim);
 
         gl_FragColor = vec4(col, alpha);
@@ -546,7 +555,6 @@ function createOuterFrostedMembraneMaterial(tintColor, isMine) {
     });
 }
 
-// 目のメッシュかどうかを判定（名前 または 雲本体より前方に突き出た小さなパーツ）
 function isEyeMesh(mesh, cloudBox) {
     const nameLower = (mesh.name || "").toLowerCase();
     if (
@@ -559,7 +567,6 @@ function isEyeMesh(mesh, cloudBox) {
     const meshBox = new THREE.Box3().setFromObject(mesh);
     const meshSize = meshBox.getSize(new THREE.Vector3());
     const cloudSize = cloudBox.getSize(new THREE.Vector3());
-    // 雲全体の大きさに対して非常に小さいパーツは目・表情パーツとみなす
     if (meshSize.x < cloudSize.x * 0.25 && meshSize.y < cloudSize.y * 0.35) {
         return true;
     }
@@ -580,17 +587,17 @@ function createColoredCloudInstance(
 
     const cloudBox = new THREE.Box3().setFromObject(baseCloudTemplate);
 
-    // 1. 内側の「雲形3色ぼかしグラデーションコア」（0.80倍サイズで中に収める）
+    // 1. 内側の「モヤ（霧）状の3色ぼかしコア」（0.76倍サイズで中にふんわり浮かぶ）
     const innerCloudModel = baseCloudTemplate.clone();
-    innerCloudModel.scale.multiplyScalar(0.8);
-    const innerBlobMat = createInnerCloudBlobMaterial(colors3);
+    innerCloudModel.scale.multiplyScalar(0.76);
+    const innerMistMat = createInnerMistBlobMaterial(colors3);
 
     innerCloudModel.traverse((child) => {
         if (child.isMesh) {
             if (isEyeMesh(child, cloudBox)) {
-                child.visible = false; // 内側の目は重複するので非表示
+                child.visible = false;
             } else {
-                child.material = innerBlobMat;
+                child.material = innerMistMat;
                 child.renderOrder = 1;
             }
         }
@@ -623,7 +630,6 @@ function createColoredCloudInstance(
     });
     wrapper.add(outerCloudModel);
 
-    // もしGLBモデル側に目のパーツが含まれていなかった場合は、真っ白な縦長の目を前面に配置
     if (!hasEyeInModel) {
         const eyeGroup = new THREE.Group();
         const eyeGeo = new THREE.CapsuleGeometry(0.022, 0.085, 6, 12);
@@ -968,6 +974,10 @@ function animate() {
     const elapsed = clock.getElapsedTime();
 
     if (skyUniforms) skyUniforms.uTime.value = elapsed;
+
+    for (let i = 0; i < sharedMistUniforms.length; i++) {
+        sharedMistUniforms[i].uTime.value += delta;
+    }
 
     const spire = towerGroup.getObjectByName("towerSpire");
     if (spire) {

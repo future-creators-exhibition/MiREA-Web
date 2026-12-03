@@ -95,7 +95,7 @@ function setupPhotoPicker() {
     });
 }
 
-// 写真から3つの代表的な色（メイン・サブ・ハイライト）を抽出
+// 写真を極限までぼかして平均化した「モヤ色（3色）」を抽出
 function processSelectedPhoto(file) {
     return new Promise((resolve) => {
         const reader = new FileReader();
@@ -113,60 +113,73 @@ function processSelectedPhoto(file) {
                 const sy = (img.height - minSide) / 2;
                 ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
 
+                // ポケット保存用の元画像データ
                 const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-                const imgData = ctx.getImageData(0, 0, size, size).data;
 
-                const pickZoneColor = (startY, endY, fallbackRgb) => {
-                    let bestR = fallbackRgb[0];
-                    let bestG = fallbackRgb[1];
-                    let bestB = fallbackRgb[2];
-                    let maxScore = -1;
+                // 色抽出用：12x12まで極小縮小して写真を完全にモヤ化・平均化する
+                const blurSize = 12;
+                const blurCanvas = document.createElement("canvas");
+                blurCanvas.width = blurSize;
+                blurCanvas.height = blurSize;
+                const blurCtx = blurCanvas.getContext("2d");
+                blurCtx.drawImage(canvas, 0, 0, blurSize, blurSize);
+                const blurData = blurCtx.getImageData(
+                    0,
+                    0,
+                    blurSize,
+                    blurSize,
+                ).data;
 
-                    for (let y = startY; y < endY; y += 4) {
-                        for (let x = 0; x < size; x += 4) {
-                            const idx = (y * size + x) * 4;
-                            const r = imgData[idx];
-                            const g = imgData[idx + 1];
-                            const b = imgData[idx + 2];
+                const pickBlurredZoneColor = (
+                    startRow,
+                    endRow,
+                    fallbackRgb,
+                ) => {
+                    let sumR = 0,
+                        sumG = 0,
+                        sumB = 0,
+                        weightTotal = 0;
+
+                    for (let y = startRow; y < endRow; y++) {
+                        for (let x = 0; x < blurSize; x++) {
+                            const idx = (y * blurSize + x) * 4;
+                            const r = blurData[idx];
+                            const g = blurData[idx + 1];
+                            const b = blurData[idx + 2];
                             const max = Math.max(r, g, b);
                             const min = Math.min(r, g, b);
                             const sat = max === 0 ? 0 : (max - min) / max;
-                            const bright = max / 255;
+                            const weight = 0.4 + sat * 1.8;
 
-                            if (bright > 0.16 && bright < 0.97) {
-                                const score = sat * 1.6 + bright * 0.35;
-                                if (score > maxScore) {
-                                    maxScore = score;
-                                    bestR = r;
-                                    bestG = g;
-                                    bestB = b;
-                                }
-                            }
+                            sumR += r * weight;
+                            sumG += g * weight;
+                            sumB += b * weight;
+                            weightTotal += weight;
                         }
                     }
 
-                    const softR = Math.round(bestR * 0.85 + 255 * 0.15);
-                    const softG = Math.round(bestG * 0.85 + 255 * 0.15);
-                    const softB = Math.round(bestB * 0.85 + 255 * 0.15);
+                    if (weightTotal === 0) {
+                        return (
+                            (fallbackRgb[0] << 16) |
+                            (fallbackRgb[1] << 8) |
+                            fallbackRgb[2]
+                        );
+                    }
+
+                    const avgR = sumR / weightTotal;
+                    const avgG = sumG / weightTotal;
+                    const avgB = sumB / weightTotal;
+
+                    // 幻想的なパステル・モヤ調に少し白を混ぜて柔らかくする
+                    const softR = Math.round(avgR * 0.8 + 255 * 0.2);
+                    const softG = Math.round(avgG * 0.8 + 255 * 0.2);
+                    const softB = Math.round(avgB * 0.8 + 255 * 0.2);
                     return (softR << 16) | (softG << 8) | softB;
                 };
 
-                // 画像の上部・中部・下部からそれぞれ代表色を抽出
-                const colTop = pickZoneColor(
-                    0,
-                    Math.floor(size * 0.35),
-                    [201, 166, 255],
-                );
-                const colMid = pickZoneColor(
-                    Math.floor(size * 0.35),
-                    Math.floor(size * 0.7),
-                    [255, 142, 194],
-                );
-                const colBot = pickZoneColor(
-                    Math.floor(size * 0.7),
-                    size,
-                    [255, 224, 150],
-                );
+                const colTop = pickBlurredZoneColor(0, 4, [201, 166, 255]);
+                const colMid = pickBlurredZoneColor(4, 8, [255, 142, 194]);
+                const colBot = pickBlurredZoneColor(8, 12, [255, 224, 150]);
 
                 const hexNum = colMid;
                 const cssHex = `#${hexNum.toString(16).padStart(6, "0")}`;
