@@ -40,7 +40,7 @@ const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
 
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
-const CLOUD_BASE_SIZE = 0.85;
+const CLOUD_BASE_SIZE = 0.88;
 const WORLD_MAX_RADIUS = 135;
 
 let scene, camera, renderer, controls;
@@ -407,7 +407,7 @@ function loadCloudModel() {
 
 function createFallbackCloudMesh() {
     const group = new THREE.Group();
-    const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff });
     const puffs = [
         { x: 0, y: 0.08, z: 0, r: 0.34 },
         { x: -0.28, y: -0.02, z: 0.04, r: 0.25 },
@@ -417,7 +417,7 @@ function createFallbackCloudMesh() {
     ];
     for (const p of puffs) {
         const mesh = new THREE.Mesh(
-            new THREE.SphereGeometry(p.r, 20, 20),
+            new THREE.SphereGeometry(p.r, 24, 24),
             mat.clone(),
         );
         mesh.position.set(p.x, p.y, p.z);
@@ -427,40 +427,42 @@ function createFallbackCloudMesh() {
 }
 
 // ==========================================
-//  すりガラスの雲 ＋ 真ん中の円形写真コア生成
+//  参考画像風：強くぼかした光グラデーション写真コア
 // ==========================================
-function createCircularPhotoCoreSprite(imageUrl, tintColor) {
+function createBlurredGlowCoreSprite(imageUrl, tintColor) {
     const size = 128;
     const canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext("2d");
 
-    // 初期状態（画像読み込み前やモブ雲用）：中心色の発光コアを描画
-    const drawFallbackCore = () => {
-        ctx.clearRect(0, 0, size, size);
-        const r = Math.round(tintColor.r * 255);
-        const g = Math.round(tintColor.g * 255);
-        const b = Math.round(tintColor.b * 255);
+    const r = Math.round(tintColor.r * 255);
+    const g = Math.round(tintColor.g * 255);
+    const b = Math.round(tintColor.b * 255);
 
+    const drawSoftAuraOrb = () => {
+        ctx.clearRect(0, 0, size, size);
         const grad = ctx.createRadialGradient(
             size / 2,
             size / 2,
-            6,
+            2,
             size / 2,
             size / 2,
             size / 2 - 4,
         );
-        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 1)`);
-        grad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, 0.85)`);
-        grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+        // 中心が白〜淡い光で、外側に向かって写真の色へ溶け込むグラデーション
+        grad.addColorStop(0.0, "rgba(255, 252, 235, 0.98)");
+        grad.addColorStop(0.32, `rgba(${r}, ${g}, ${b}, 0.95)`);
+        grad.addColorStop(0.7, `rgba(${r}, ${g}, ${b}, 0.55)`);
+        grad.addColorStop(1.0, `rgba(${r}, ${g}, ${b}, 0)`);
+
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2);
+        ctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
         ctx.fill();
     };
 
-    drawFallbackCore();
+    drawSoftAuraOrb();
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -469,22 +471,50 @@ function createCircularPhotoCoreSprite(imageUrl, tintColor) {
         img.crossOrigin = "anonymous";
         img.onload = () => {
             ctx.clearRect(0, 0, size, size);
+
+            // 1. 写真のディテールが「写真すぎる」にならないよう強いブラーをかけて色彩のグラデーションにする
             ctx.save();
-            // 正円形にクリッピング
             ctx.beginPath();
             ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
             ctx.closePath();
             ctx.clip();
 
-            ctx.drawImage(img, 0, 0, size, size);
+            ctx.filter = "blur(16px) saturate(1.35) brightness(1.08)";
+            ctx.drawImage(img, -12, -12, size + 24, size + 24);
+            ctx.filter = "none";
+
+            // 2. 中心がぽわっと発光するようなラジアル光を重ねる
+            const centerGlow = ctx.createRadialGradient(
+                size / 2,
+                size / 2,
+                2,
+                size / 2,
+                size / 2,
+                size / 2 - 6,
+            );
+            centerGlow.addColorStop(0.0, "rgba(255, 252, 235, 0.85)");
+            centerGlow.addColorStop(0.45, "rgba(255, 240, 250, 0.25)");
+            centerGlow.addColorStop(1.0, "rgba(255, 255, 255, 0.0)");
+            ctx.fillStyle = centerGlow;
+            ctx.fillRect(0, 0, size, size);
             ctx.restore();
 
-            // 円のフチを柔らかく光らせる白い内枠
-            ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
-            ctx.lineWidth = 4;
-            ctx.beginPath();
-            ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
-            ctx.stroke();
+            // 3. 外周がすりガラスに自然に溶け込むよう、縁をフェードアウトさせる
+            ctx.globalCompositeOperation = "destination-in";
+            const edgeMask = ctx.createRadialGradient(
+                size / 2,
+                size / 2,
+                size * 0.22,
+                size / 2,
+                size / 2,
+                size * 0.48,
+            );
+            edgeMask.addColorStop(0.0, "rgba(0, 0, 0, 1)");
+            edgeMask.addColorStop(0.75, "rgba(0, 0, 0, 0.78)");
+            edgeMask.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+            ctx.fillStyle = edgeMask;
+            ctx.fillRect(0, 0, size, size);
+            ctx.globalCompositeOperation = "source-over";
 
             texture.needsUpdate = true;
         };
@@ -497,10 +527,60 @@ function createCircularPhotoCoreSprite(imageUrl, tintColor) {
         depthWrite: false,
     });
     const coreSprite = new THREE.Sprite(spriteMat);
-    // 雲の真ん中にすっぽり収まりつつ、すりガラス越しにしっかり見えるサイズ
-    coreSprite.scale.set(0.46, 0.46, 1);
+    coreSprite.scale.set(0.56, 0.56, 1);
     coreSprite.renderOrder = 1;
     return coreSprite;
+}
+
+// ==========================================
+//  参考画像風：フチが白く発光して内側が透けるすりガラスシェーダー
+// ==========================================
+function createFrostedRimMaterial(tintColor, isMine) {
+    return new THREE.ShaderMaterial({
+        uniforms: {
+            uTintColor: { value: tintColor },
+            uRimColor: { value: new THREE.Color(0xffffff) },
+            uCoreOpacity: { value: isMine ? 0.14 : 0.18 },
+            uRimOpacity: { value: isMine ? 0.88 : 0.78 },
+        },
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - worldPos.xyz);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+        fragmentShader: `
+      uniform vec3 uTintColor;
+      uniform vec3 uRimColor;
+      uniform float uCoreOpacity;
+      uniform float uRimOpacity;
+
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        // 視線と法線の角度から輪郭（フレネル効果）を計算
+        float ndotv = clamp(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndotv, 1.75);
+
+        // 内側は抽出カラーをほんのり帯び、輪郭に向かってすりガラスの白い乳白色になる
+        vec3 baseCol = mix(uTintColor, vec3(1.0), 0.42);
+        vec3 finalCol = mix(baseCol, uRimColor, fresnel * 0.85);
+
+        // 中心は透けて中の核が見え、フチはすりガラスの厚みで白く浮かび上がる
+        float alpha = mix(uCoreOpacity, uRimOpacity, fresnel);
+
+        gl_FragColor = vec4(finalCol, alpha);
+      }
+    `,
+    });
 }
 
 function createColoredCloudInstance(
@@ -511,38 +591,35 @@ function createColoredCloudInstance(
     const wrapper = new THREE.Group();
     const tintColor = new THREE.Color(tintHexColor);
 
-    // 1. 中心の核（円形写真コア / 光の核）をど真ん中に配置
-    const coreSprite = createCircularPhotoCoreSprite(imageUrl, tintColor);
+    // 1. 中心の核（ぼかした光のグラデーション写真コア）
+    const coreSprite = createBlurredGlowCoreSprite(imageUrl, tintColor);
     coreSprite.position.set(0, 0.02, 0);
     wrapper.add(coreSprite);
 
-    // 2. 外側の雲を「すりガラス（Frosted Glass）」マテリアルにして中の核が透けて見えるようにする
+    // 2. 外側のすりガラス雲シェル（フチが白くぼやけて内側が透ける）
     const cloudModel = baseCloudTemplate.clone();
-    const frostedGlassMat = new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color(0xffffff).lerp(tintColor, 0.16),
-        emissive: tintColor,
-        emissiveIntensity: isMine ? 0.22 : 0.1,
-        roughness: 0.42, // すりガラスのマットな拡散感
-        metalness: 0.0,
-        transmission: 0.72, // 光と背後の核を透過させるすりガラス設定
-        thickness: 1.2, // ガラスの厚み感
-        ior: 1.35, // 屈折率
-        transparent: true,
-        opacity: 0.82,
-        depthWrite: false, // 内部のコアが隠れないように深度書き込みをオフ
-    });
+    const frostedRimMat = createFrostedRimMaterial(tintColor, isMine);
 
     cloudModel.traverse((child) => {
         if (child.isMesh) {
-            child.material = frostedGlassMat;
-            child.renderOrder = 2;
+            // 目のメッシュ（もしGLB内に目がある場合）は白く不透明のまま残す
+            const nameLower = (child.name || "").toLowerCase();
+            if (nameLower.includes("eye") || nameLower.includes("face")) {
+                child.material = new THREE.MeshBasicMaterial({
+                    color: 0xffffff,
+                });
+                child.renderOrder = 3;
+            } else {
+                child.material = frostedRimMat;
+                child.renderOrder = 2;
+            }
         }
     });
     wrapper.add(cloudModel);
 
-    // 3. 自分の雲には足元に淡い光のリングを追加して見つけやすくする
+    // 3. 自分の雲には足元に淡い光のリングを追加
     if (isMine) {
-        const ringGeo = new THREE.RingGeometry(0.45, 0.56, 32);
+        const ringGeo = new THREE.RingGeometry(0.46, 0.56, 32);
         const ringMat = new THREE.MeshBasicMaterial({
             color: 0xffffff,
             side: THREE.DoubleSide,
@@ -551,20 +628,20 @@ function createColoredCloudInstance(
         });
         const myRing = new THREE.Mesh(ringGeo, ringMat);
         myRing.rotation.x = -Math.PI / 2;
-        myRing.position.y = -0.32;
+        myRing.position.y = -0.34;
         wrapper.add(myRing);
     }
 
     // 4. 外周のやわらかいオーラ光
     const glowSprite = createSoftGlowSprite(tintColor);
-    glowSprite.scale.set(isMine ? 2.2 : 1.5, isMine ? 2.2 : 1.5, 1);
+    glowSprite.scale.set(isMine ? 2.1 : 1.45, isMine ? 2.1 : 1.45, 1);
     wrapper.add(glowSprite);
 
     // 5. 会話時の吹き出しアイコン
     const symbol =
         CHAT_SYMBOLS[Math.floor(Math.random() * CHAT_SYMBOLS.length)];
     const bubbleSprite = createChatBubbleSprite(symbol);
-    bubbleSprite.position.set(0, 0.82, 0);
+    bubbleSprite.position.set(0, 0.84, 0);
     bubbleSprite.scale.set(0.01, 0.01, 1);
     bubbleSprite.visible = false;
     wrapper.add(bubbleSprite);
@@ -581,8 +658,8 @@ function createSoftGlowSprite(threeColor) {
     const g = Math.round(threeColor.g * 255);
     const b = Math.round(threeColor.b * 255);
     const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.45)`);
-    grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.16)`);
+    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.42)`);
+    grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.14)`);
     grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 64);
