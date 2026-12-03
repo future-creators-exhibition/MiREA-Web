@@ -20,6 +20,26 @@ const firebaseConfig = {
     measurementId: "G-WBB27P30W8",
 };
 
+function redirectIfAlreadyReleased() {
+    const hasReleased = localStorage.getItem("mirea_has_released") === "true";
+    const savedId = localStorage.getItem("mirea_my_dream_id");
+    if (hasReleased && savedId) {
+        window.location.replace(
+            `../exhibition-monitor/dream_map.html?mode=explore&my=${encodeURIComponent(savedId)}`,
+        );
+        return true;
+    }
+    return false;
+}
+
+// 1. ページ読み込み直後にチェック
+redirectIfAlreadyReleased();
+
+// 2. スマホの「戻る」ボタン（キャッシュ復元）で戻ってきた瞬間にも即ブロックして飛ばす
+window.addEventListener("pageshow", () => {
+    redirectIfAlreadyReleased();
+});
+
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
@@ -27,8 +47,11 @@ const db = getFirestore(app);
 let preparedImageDataUrl = "";
 let preparedHexColor = 0xff8ec2;
 let preparedColorCss = "#ff8ec2";
+let isSubmitting = false;
 
 async function init() {
+    if (redirectIfAlreadyReleased()) return;
+
     try {
         await signInAnonymously(auth);
     } catch (err) {
@@ -47,9 +70,10 @@ function setupPhotoPicker() {
     const swipeOrb = document.getElementById("swipe-orb");
     const swipeOrbImg = document.getElementById("swipe-orb-img");
     const swipeGuideText = document.getElementById("swipe-guide-text");
-    const sentBanner = document.getElementById("sent-banner");
 
     photoInput.addEventListener("change", async (e) => {
+        if (redirectIfAlreadyReleased()) return;
+
         const file = e.target.files?.[0];
         if (!file) return;
 
@@ -67,22 +91,7 @@ function setupPhotoPicker() {
         swipeOrb.style.boxShadow = `0 8px 22px ${cssHex}, inset 0 0 12px #ffffff`;
         swipeStage.classList.remove("is-disabled");
         swipeGuideText.textContent = "上の空へ向かってスワイプして放つ！";
-        if (sentBanner) sentBanner.classList.remove("is-visible");
     });
-
-    const sendAnotherBtn = document.getElementById("btn-send-another");
-    if (sendAnotherBtn) {
-        sendAnotherBtn.addEventListener("click", () => {
-            if (sentBanner) sentBanner.classList.remove("is-visible");
-            photoPreview.classList.remove("is-ready");
-            photoPlaceholder.style.display = "flex";
-            swipeOrbImg.classList.remove("is-ready");
-            swipeStage.classList.add("is-disabled");
-            swipeGuideText.textContent = "写真を選ぶとスワイプで放てます";
-            preparedImageDataUrl = "";
-            photoInput.value = "";
-        });
-    }
 }
 
 function processSelectedPhoto(file) {
@@ -152,7 +161,7 @@ function setupSwipeGesture() {
     let isDragging = false;
 
     const onDown = (clientY) => {
-        if (stage.classList.contains("is-disabled")) return;
+        if (stage.classList.contains("is-disabled") || isSubmitting) return;
         isDragging = true;
         startY = clientY;
         currentY = 0;
@@ -170,19 +179,13 @@ function setupSwipeGesture() {
         if (!isDragging) return;
         isDragging = false;
 
-        if (currentY < -75 && preparedImageDataUrl) {
+        if (currentY < -75 && preparedImageDataUrl && !isSubmitting) {
             orb.style.transition =
                 "transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s";
             orb.style.transform = "translateY(-220px) scale(0.2)";
             orb.style.opacity = "0";
 
             await submitDreamToFirebase();
-
-            setTimeout(() => {
-                orb.style.transition = "none";
-                orb.style.transform = "translateY(0) scale(1)";
-                orb.style.opacity = "1";
-            }, 500);
         } else {
             orb.style.transition =
                 "transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)";
@@ -200,31 +203,37 @@ function setupSwipeGesture() {
 }
 
 async function submitDreamToFirebase() {
+    if (isSubmitting || redirectIfAlreadyReleased()) return;
+    isSubmitting = true;
+
     const sendingOverlay = document.getElementById("sending-overlay");
     const swipeStage = document.getElementById("swipe-stage");
-    const noteInput = document.getElementById("dream-note-input");
 
     sendingOverlay.classList.add("is-active");
 
     try {
-        await addDoc(collection(db, "dreams"), {
+        const docRef = await addDoc(collection(db, "dreams"), {
             imageUrl: preparedImageDataUrl,
             colorHex: preparedHexColor,
             colorCss: preparedColorCss,
-            note: noteInput.value.trim() || "視えない夢の断片",
             createdAt: serverTimestamp(),
         });
         swipeStage.classList.add("is-disabled");
-        noteInput.value = "";
 
-        // 送信完了後、そのままスマホ版のドリームマップ3D世界へ移動する
-        window.location.href =
-            "../exhibition-monitor/dream_map.html?mode=explore";
+        // 1人1回制限の記録を保存
+        localStorage.setItem("mirea_has_released", "true");
+        localStorage.setItem("mirea_my_dream_id", docRef.id);
+
+        window.location.replace(
+            `../exhibition-monitor/dream_map.html?mode=explore&my=${encodeURIComponent(docRef.id)}`,
+        );
     } catch (err) {
         console.error("保存エラー:", err);
+        isSubmitting = false;
         sendingOverlay.classList.remove("is-active");
         alert("送信に失敗しました。電波状況を確認してもう一度お試しください。");
     }
 }
 
 init();
+s;
