@@ -40,8 +40,8 @@ const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
 
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
-const CLOUD_BASE_SIZE = 1.38; // 雲のサイズを約1.55倍に拡大
-const WORLD_MAX_RADIUS = 135;
+const CLOUD_BASE_SIZE = 5.0; // 雲のサイズを5.0まで拡大
+const WORLD_MAX_RADIUS = 165;
 
 let scene, camera, renderer, controls;
 let skyUniforms;
@@ -69,13 +69,13 @@ async function init() {
     const container = document.getElementById("canvas-container");
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xfff0f7, 0.0052);
+    scene.fog = new THREE.FogExp2(0xfff0f7, 0.0042);
 
     camera = new THREE.PerspectiveCamera(
         55,
         window.innerWidth / window.innerHeight,
         0.1,
-        500,
+        600,
     );
 
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -83,28 +83,26 @@ async function init() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.domElement.style.touchAction = "none"; // スマホのブラウザ標準スクロールやピンチ誤動作を防止
+    renderer.domElement.style.touchAction = "none";
     container.appendChild(renderer.domElement);
 
     controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
-    controls.screenSpacePanning = false; // 地面（XZ平面）に沿った直感的な平面移動にする
-    controls.panSpeed = 1.35;
-    controls.zoomSpeed = 1.2;
+    controls.screenSpacePanning = false;
+    controls.panSpeed = 1.6;
+    controls.zoomSpeed = 1.25;
     controls.rotateSpeed = 0.75;
     controls.maxPolarAngle = Math.PI * 0.46;
     controls.minPolarAngle = 0.25;
-    controls.minDistance = 7;
-    controls.maxDistance = 155;
-    controls.target.set(0, 4.5, 0);
+    controls.minDistance = 12;
+    controls.maxDistance = 190;
+    controls.target.set(0, 6.0, 0);
 
-    // スマホ操作：1本指＝平面移動（PAN）、2本指＝ピンチズーム＆視点回転
     controls.touches = {
         ONE: THREE.TOUCH.PAN,
         TWO: THREE.TOUCH.DOLLY_ROTATE,
     };
-    // PC確認時も左ドラッグで平面移動・右ドラッグで回転
     controls.mouseButtons = {
         LEFT: THREE.MOUSE.PAN,
         MIDDLE: THREE.MOUSE.DOLLY,
@@ -114,7 +112,7 @@ async function init() {
     if (isExploreMode) {
         appEl.classList.remove("is-monitor-mode");
         controls.enabled = true;
-        camera.position.set(16, 15, 30);
+        camera.position.set(22, 18, 42);
         setupExploreUI();
         startAutoCollectWander();
     } else {
@@ -206,15 +204,15 @@ function buildFallbackPalette(baseHex) {
 
 function setupLights() {
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0xffd6e8, 1.45);
-    hemiLight.position.set(0, 50, 0);
+    hemiLight.position.set(0, 60, 0);
     scene.add(hemiLight);
 
     const dirLight = new THREE.DirectionalLight(0xfff5fa, 1.15);
-    dirLight.position.set(25, 45, 30);
+    dirLight.position.set(30, 55, 35);
     scene.add(dirLight);
 
     const subLight = new THREE.DirectionalLight(0xe2d4ff, 0.75);
-    subLight.position.set(-30, 20, -25);
+    subLight.position.set(-35, 25, -30);
     scene.add(subLight);
 }
 
@@ -226,7 +224,7 @@ function createAnimatedDreamSky() {
         uColorBottom: { value: new THREE.Color(0xfff7fb) },
     };
 
-    const skyGeo = new THREE.SphereGeometry(280, 32, 32);
+    const skyGeo = new THREE.SphereGeometry(340, 32, 32);
     const skyMat = new THREE.ShaderMaterial({
         uniforms: skyUniforms,
         side: THREE.BackSide,
@@ -264,7 +262,7 @@ function createAnimatedDreamSky() {
 }
 
 function createOzGridGround() {
-    const planeGeo = new THREE.CircleGeometry(280, 64);
+    const planeGeo = new THREE.CircleGeometry(340, 64);
     const planeMat = new THREE.MeshStandardMaterial({
         color: 0xfff8fc,
         roughness: 0.4,
@@ -275,16 +273,16 @@ function createOzGridGround() {
     plane.position.y = -0.02;
     scene.add(plane);
 
-    const gridMain = new THREE.GridHelper(320, 80, 0xe89ec0, 0xf2c8dc);
+    const gridMain = new THREE.GridHelper(380, 80, 0xe89ec0, 0xf2c8dc);
     gridMain.material.transparent = true;
     gridMain.material.opacity = 0.55;
     scene.add(gridMain);
 
-    const ringRadii = [12, 28, 50, 78, 110, 140];
+    const ringRadii = [16, 36, 62, 94, 130, 168];
     ringRadii.forEach((radius, idx) => {
         const ringGeo = new THREE.RingGeometry(
-            radius - 0.14,
-            radius + 0.14,
+            radius - 0.18,
+            radius + 0.18,
             112,
         );
         const ringMat = new THREE.MeshBasicMaterial({
@@ -442,11 +440,11 @@ function createFallbackCloudMesh() {
     const group = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff });
     const puffs = [
-        { x: 0, y: 0.12, z: 0, r: 0.52 },
-        { x: -0.42, y: -0.03, z: 0.06, r: 0.38 },
-        { x: 0.42, y: -0.03, z: -0.03, r: 0.38 },
-        { x: -0.18, y: -0.06, z: 0.34, r: 0.34 },
-        { x: 0.22, y: -0.04, z: -0.3, r: 0.34 },
+        { x: 0, y: 0.42, z: 0, r: 1.85 },
+        { x: -1.5, y: -0.1, z: 0.2, r: 1.35 },
+        { x: 1.5, y: -0.1, z: -0.1, r: 1.35 },
+        { x: -0.65, y: -0.2, z: 1.2, r: 1.2 },
+        { x: 0.75, y: -0.15, z: -1.1, r: 1.2 },
     ];
     for (const p of puffs) {
         const mesh = new THREE.Mesh(
@@ -503,13 +501,13 @@ function createInnerMistBlobMaterial(paletteHex) {
       varying vec3 vViewDir;
 
       void main() {
-        float mistWave1 = sin(vLocalPos.x * 3.2 + uTime * 0.65) * 0.14
-                        + cos(vLocalPos.y * 2.8 - uTime * 0.5) * 0.14;
-        float mistWave2 = sin(vLocalPos.z * 3.0 + uTime * 0.55) * 0.14
-                        + cos(vLocalPos.x * 2.4 + uTime * 0.45) * 0.12;
+        float mistWave1 = sin(vLocalPos.x * 1.1 + uTime * 0.65) * 0.35
+                        + cos(vLocalPos.y * 0.95 - uTime * 0.5) * 0.35;
+        float mistWave2 = sin(vLocalPos.z * 1.0 + uTime * 0.55) * 0.35
+                        + cos(vLocalPos.x * 0.85 + uTime * 0.45) * 0.3;
 
-        float mixA = smoothstep(-0.35, 0.35, vLocalPos.x * 1.1 + vLocalPos.y * 0.7 + mistWave1);
-        float mixB = smoothstep(-0.32, 0.32, vLocalPos.y * 1.2 - vLocalPos.z * 0.9 + mistWave2);
+        float mixA = smoothstep(-1.1, 1.1, vLocalPos.x * 0.45 + vLocalPos.y * 0.3 + mistWave1);
+        float mixB = smoothstep(-1.0, 1.0, vLocalPos.y * 0.5 - vLocalPos.z * 0.4 + mistWave2);
 
         vec3 blended = mix(uColor1, uColor2, mixA);
         blended = mix(blended, uColor3, mixB * 0.75);
@@ -648,12 +646,12 @@ function createColoredCloudInstance(
 
     if (!hasEyeInModel) {
         const eyeGroup = new THREE.Group();
-        const eyeGeo = new THREE.CapsuleGeometry(0.034, 0.13, 6, 12);
+        const eyeGeo = new THREE.CapsuleGeometry(0.12, 0.46, 8, 16);
         const leftEye = new THREE.Mesh(eyeGeo, pureWhiteEyeMat);
         const rightEye = new THREE.Mesh(eyeGeo, pureWhiteEyeMat);
 
-        leftEye.position.set(-0.115, 0.06, 0.52);
-        rightEye.position.set(0.115, 0.06, 0.52);
+        leftEye.position.set(-0.42, 0.22, 1.88);
+        rightEye.position.set(0.42, 0.22, 1.88);
         leftEye.rotation.z = -0.08;
         rightEye.rotation.z = -0.08;
         leftEye.renderOrder = 4;
@@ -663,9 +661,9 @@ function createColoredCloudInstance(
         wrapper.add(eyeGroup);
     }
 
-    // 3. 自分の雲には足元に淡い光のリングを追加（拡大サイズに合わせて調整）
+    // 3. 自分の雲には足元に淡い光のリングを追加（5.0サイズに合わせて拡大）
     if (isMine) {
-        const ringGeo = new THREE.RingGeometry(0.68, 0.82, 32);
+        const ringGeo = new THREE.RingGeometry(2.35, 2.8, 48);
         const ringMat = new THREE.MeshBasicMaterial({
             color: 0xffffff,
             side: THREE.DoubleSide,
@@ -674,20 +672,20 @@ function createColoredCloudInstance(
         });
         const myRing = new THREE.Mesh(ringGeo, ringMat);
         myRing.rotation.x = -Math.PI / 2;
-        myRing.position.y = -0.52;
+        myRing.position.y = -1.85;
         wrapper.add(myRing);
     }
 
     // 4. 外周のやわらかいオーラ光
     const glowSprite = createSoftGlowSprite(tintColor);
-    glowSprite.scale.set(isMine ? 3.1 : 2.2, isMine ? 3.1 : 2.2, 1);
+    glowSprite.scale.set(isMine ? 10.5 : 7.8, isMine ? 10.5 : 7.8, 1);
     wrapper.add(glowSprite);
 
     // 5. 会話時の吹き出しアイコン
     const symbol =
         CHAT_SYMBOLS[Math.floor(Math.random() * CHAT_SYMBOLS.length)];
     const bubbleSprite = createChatBubbleSprite(symbol);
-    bubbleSprite.position.set(0, 1.22, 0);
+    bubbleSprite.position.set(0, 3.9, 0);
     bubbleSprite.scale.set(0.01, 0.01, 1);
     bubbleSprite.visible = false;
     wrapper.add(bubbleSprite);
@@ -760,19 +758,19 @@ function createChatBubbleSprite(symbol) {
 
 function initDreamClusters() {
     dreamClusters = [];
-    const clusterCount = 18;
+    const clusterCount = 16;
     for (let i = 0; i < clusterCount; i++) {
         const angle = i * 2.39996 + (Math.random() - 0.5) * 0.3;
         const t = (i + 0.5) / clusterCount;
-        const dist = 18 + Math.sqrt(t) * (WORLD_MAX_RADIUS - 24);
+        const dist = 24 + Math.sqrt(t) * (WORLD_MAX_RADIUS - 32);
         dreamClusters.push({
             x: Math.cos(angle) * dist,
             z: Math.sin(angle) * dist,
-            y: 3.0 + Math.random() * 8.5,
+            y: 4.5 + Math.random() * 9.5,
             orbitAngle: angle,
             orbitRadius: dist,
             orbitSpeed:
-                (Math.random() > 0.5 ? 1 : -1) * (0.6 / Math.max(dist, 15)),
+                (Math.random() > 0.5 ? 1 : -1) * (0.6 / Math.max(dist, 20)),
         });
     }
 }
@@ -786,7 +784,7 @@ function spawnInitialClouds() {
         [0x94e5c4, 0x8cc8ff, 0xf3e8ff],
         [0xffa6d6, 0xb5b8ff, 0xffe8c2],
     ];
-    const initialCount = 60;
+    const initialCount = 48;
 
     for (let i = 0; i < initialCount; i++) {
         const pal = samplePalettes[i % samplePalettes.length];
@@ -794,10 +792,10 @@ function spawnInitialClouds() {
         const cluster = dreamClusters[clusterIdx];
 
         const localAngle = Math.random() * Math.PI * 2;
-        const localDist = 2.0 + Math.random() * 7.0;
+        const localDist = 4.0 + Math.random() * 12.0;
         const posX = cluster.x + Math.cos(localAngle) * localDist;
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
-        const posY = cluster.y + (Math.random() - 0.5) * 2.8;
+        const posY = cluster.y + (Math.random() - 0.5) * 3.5;
 
         const { wrapper, bubbleSprite } = createColoredCloudInstance(
             pal[0],
@@ -815,9 +813,9 @@ function spawnInitialClouds() {
             state: "FLOATING",
             emergeProgress: 1,
             clusterIndex: clusterIdx,
-            vx: (Math.random() - 0.5) * 0.02,
+            vx: (Math.random() - 0.5) * 0.03,
             vy: 0,
-            vz: (Math.random() - 0.5) * 0.02,
+            vz: (Math.random() - 0.5) * 0.03,
             wanderAngle: Math.random() * Math.PI * 2,
             bobOffset: Math.random() * Math.PI * 2,
             baseY: posY,
@@ -833,10 +831,10 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
         : Math.floor(Math.random() * dreamClusters.length);
     const cluster = dreamClusters[clusterIdx];
     const localAngle = Math.random() * Math.PI * 2;
-    const localDist = 2.0 + Math.random() * 4.5;
+    const localDist = 4.0 + Math.random() * 8.0;
     const posX = cluster.x + Math.cos(localAngle) * localDist;
     const posZ = cluster.z + Math.sin(localAngle) * localDist;
-    const posY = cluster.y + (Math.random() - 0.5) * 2.0;
+    const posY = cluster.y + (Math.random() - 0.5) * 2.5;
 
     const { wrapper, bubbleSprite } = createColoredCloudInstance(
         dreamMeta.colorHex,
@@ -880,16 +878,16 @@ function spawnCloudFromTowerDoor(
         isMine,
         palette,
     );
-    wrapper.position.set(0, 3.0, 3.4);
-    wrapper.scale.setScalar(0.25);
+    wrapper.position.set(0, 3.6, 3.6);
+    wrapper.scale.setScalar(0.18);
     scene.add(wrapper);
 
     const targetClusterIdx = isMine
         ? 0
         : Math.floor(Math.random() * dreamClusters.length);
     const spreadAngle = (Math.random() - 0.5) * Math.PI * 0.85;
-    const targetDist = 13 + Math.random() * 14;
-    const targetHeight = 3.4 + Math.random() * 5.0;
+    const targetDist = 18 + Math.random() * 18;
+    const targetHeight = 5.0 + Math.random() * 6.0;
 
     const targetPos = new THREE.Vector3(
         Math.sin(spreadAngle) * targetDist,
@@ -904,7 +902,7 @@ function spawnCloudFromTowerDoor(
         isMine,
         state: "EMERGING",
         emergeProgress: 0,
-        startScale: 0.25,
+        startScale: 0.18,
         targetScale: 1.0,
         targetPos,
         clusterIndex: targetClusterIdx,
@@ -1026,11 +1024,11 @@ function animate() {
         controls.update();
     } else {
         camera.position.set(
-            Math.sin(elapsed * 0.22) * 1.6,
-            8.2 + Math.cos(elapsed * 0.28) * 0.35,
-            23.5,
+            Math.sin(elapsed * 0.22) * 2.4,
+            10.5 + Math.cos(elapsed * 0.28) * 0.5,
+            32.0,
         );
-        camera.lookAt(0, 5.0, 2);
+        camera.lookAt(0, 6.0, 2);
     }
 
     renderer.render(scene, camera);
@@ -1045,13 +1043,13 @@ function updateCloudAvatars(delta, elapsed) {
         const a = cloudAvatars[i];
 
         if (a.state === "EMERGING") {
-            a.emergeProgress += delta * 0.6;
+            a.emergeProgress += delta * 0.55;
             const t = Math.min(a.emergeProgress, 1);
             const ease = 1 - Math.pow(1 - t, 3);
 
-            const startPos = new THREE.Vector3(0, 3.0, 3.6);
+            const startPos = new THREE.Vector3(0, 3.6, 3.6);
             a.mesh.position.lerpVectors(startPos, a.targetPos, ease);
-            a.mesh.position.y += Math.sin(t * Math.PI) * 1.4;
+            a.mesh.position.y += Math.sin(t * Math.PI) * 2.2;
 
             const s = THREE.MathUtils.lerp(a.startScale, a.targetScale, ease);
             a.mesh.scale.setScalar(s);
@@ -1081,13 +1079,13 @@ function updateCloudAvatars(delta, elapsed) {
             );
 
             const nodBounce =
-                Math.abs(Math.sin(elapsed * 7 + a.bobOffset)) * 0.26;
+                Math.abs(Math.sin(elapsed * 7 + a.bobOffset)) * 0.45;
             a.mesh.position.y = a.baseY + nodBounce;
 
             a.bubbleSprite.visible = true;
             const bScale = THREE.MathUtils.lerp(
                 a.bubbleSprite.scale.x,
-                0.88,
+                2.2,
                 0.15,
             );
             a.bubbleSprite.scale.set(bScale, bScale, 1);
@@ -1116,26 +1114,26 @@ function updateCloudAvatars(delta, elapsed) {
         }
 
         a.wanderAngle += (Math.random() - 0.5) * 0.09;
-        a.vx += Math.cos(a.wanderAngle) * 0.0014;
-        a.vz += Math.sin(a.wanderAngle) * 0.0014;
+        a.vx += Math.cos(a.wanderAngle) * 0.0022;
+        a.vz += Math.sin(a.wanderAngle) * 0.0022;
 
         const dxCluster = myCluster.x - a.mesh.position.x;
         const dzCluster = myCluster.z - a.mesh.position.z;
         const distCluster = Math.hypot(dxCluster, dzCluster) || 1;
-        if (distCluster > 4.0) {
-            a.vx += (dxCluster / distCluster) * 0.0028;
-            a.vz += (dzCluster / distCluster) * 0.0028;
+        if (distCluster > 7.5) {
+            a.vx += (dxCluster / distCluster) * 0.0042;
+            a.vz += (dzCluster / distCluster) * 0.0042;
         }
 
         a.baseY = THREE.MathUtils.lerp(a.baseY, myCluster.y, 0.01);
 
         const distTower = Math.hypot(a.mesh.position.x, a.mesh.position.z) || 1;
-        if (distTower < 9.5) {
-            a.vx += (a.mesh.position.x / distTower) * 0.006;
-            a.vz += (a.mesh.position.z / distTower) * 0.006;
+        if (distTower < 13.0) {
+            a.vx += (a.mesh.position.x / distTower) * 0.009;
+            a.vz += (a.mesh.position.z / distTower) * 0.009;
         } else if (distTower > WORLD_MAX_RADIUS) {
-            a.vx -= (a.mesh.position.x / distTower) * 0.008;
-            a.vz -= (a.mesh.position.z / distTower) * 0.008;
+            a.vx -= (a.mesh.position.x / distTower) * 0.012;
+            a.vz -= (a.mesh.position.z / distTower) * 0.012;
         }
 
         for (let j = i + 1; j < cloudAvatars.length; j++) {
@@ -1147,8 +1145,8 @@ function updateCloudAvatars(delta, elapsed) {
             const dz = b.mesh.position.z - a.mesh.position.z;
             const d = Math.hypot(dx, dy, dz) || 1;
 
-            if (d < 2.4) {
-                const push = (2.4 - d) * 0.002;
+            if (d < 6.5) {
+                const push = (6.5 - d) * 0.0028;
                 a.vx -= (dx / d) * push;
                 a.vz -= (dz / d) * push;
                 b.vx += (dx / d) * push;
@@ -1156,10 +1154,10 @@ function updateCloudAvatars(delta, elapsed) {
             }
 
             const involvesMine = a.isMine || b.isMine;
-            const chatChance = involvesMine ? 0.04 : 0.008;
+            const chatChance = involvesMine ? 0.045 : 0.008;
 
             if (
-                d < 3.8 &&
+                d < 9.5 &&
                 a.chatTimer <= 0 &&
                 b.chatTimer <= 0 &&
                 Math.random() < chatChance
@@ -1185,9 +1183,9 @@ function updateCloudAvatars(delta, elapsed) {
         a.mesh.position.x += a.vx;
         a.mesh.position.z += a.vz;
         a.mesh.position.y =
-            a.baseY + Math.sin(elapsed * 1.8 + a.bobOffset) * 0.2;
+            a.baseY + Math.sin(elapsed * 1.8 + a.bobOffset) * 0.35;
 
-        if (Math.hypot(a.vx, a.vz) > 0.0015) {
+        if (Math.hypot(a.vx, a.vz) > 0.002) {
             const targetRotY = Math.atan2(a.vx, a.vz);
             a.mesh.rotation.y = THREE.MathUtils.lerp(
                 a.mesh.rotation.y,
