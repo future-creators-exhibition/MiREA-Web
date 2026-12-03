@@ -45,6 +45,7 @@ const db = getFirestore(app);
 let preparedImageDataUrl = "";
 let preparedHexColor = 0xff8ec2;
 let preparedColorCss = "#ff8ec2";
+let preparedPaletteHex = [0xff8ec2, 0xc9a6ff, 0xffe49e];
 let isSubmitting = false;
 
 async function init() {
@@ -75,10 +76,12 @@ function setupPhotoPicker() {
         const file = e.target.files?.[0];
         if (!file) return;
 
-        const { dataUrl, hexNum, cssHex } = await processSelectedPhoto(file);
+        const { dataUrl, hexNum, cssHex, paletteHex } =
+            await processSelectedPhoto(file);
         preparedImageDataUrl = dataUrl;
         preparedHexColor = hexNum;
         preparedColorCss = cssHex;
+        preparedPaletteHex = paletteHex;
 
         photoPreview.src = dataUrl;
         photoPreview.classList.add("is-ready");
@@ -92,6 +95,7 @@ function setupPhotoPicker() {
     });
 }
 
+// 写真から3つの代表的な色（メイン・サブ・ハイライト）を抽出
 function processSelectedPhoto(file) {
     return new Promise((resolve) => {
         const reader = new FileReader();
@@ -110,40 +114,69 @@ function processSelectedPhoto(file) {
                 ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
 
                 const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-
                 const imgData = ctx.getImageData(0, 0, size, size).data;
-                let bestR = 255,
-                    bestG = 142,
-                    bestB = 194;
-                let maxScore = -1;
 
-                for (let i = 0; i < imgData.length; i += 16) {
-                    const r = imgData[i];
-                    const g = imgData[i + 1];
-                    const b = imgData[i + 2];
-                    const max = Math.max(r, g, b);
-                    const min = Math.min(r, g, b);
-                    const sat = max === 0 ? 0 : (max - min) / max;
-                    const bright = max / 255;
-                    if (bright > 0.22 && bright < 0.96) {
-                        const score = sat * 1.5 + bright * 0.4;
-                        if (score > maxScore) {
-                            maxScore = score;
-                            bestR = r;
-                            bestG = g;
-                            bestB = b;
+                const pickZoneColor = (startY, endY, fallbackRgb) => {
+                    let bestR = fallbackRgb[0];
+                    let bestG = fallbackRgb[1];
+                    let bestB = fallbackRgb[2];
+                    let maxScore = -1;
+
+                    for (let y = startY; y < endY; y += 4) {
+                        for (let x = 0; x < size; x += 4) {
+                            const idx = (y * size + x) * 4;
+                            const r = imgData[idx];
+                            const g = imgData[idx + 1];
+                            const b = imgData[idx + 2];
+                            const max = Math.max(r, g, b);
+                            const min = Math.min(r, g, b);
+                            const sat = max === 0 ? 0 : (max - min) / max;
+                            const bright = max / 255;
+
+                            if (bright > 0.16 && bright < 0.97) {
+                                const score = sat * 1.6 + bright * 0.35;
+                                if (score > maxScore) {
+                                    maxScore = score;
+                                    bestR = r;
+                                    bestG = g;
+                                    bestB = b;
+                                }
+                            }
                         }
                     }
-                }
 
-                const finalR = Math.round(bestR * 0.8 + 255 * 0.2);
-                const finalG = Math.round(bestG * 0.8 + 255 * 0.2);
-                const finalB = Math.round(bestB * 0.8 + 255 * 0.2);
+                    const softR = Math.round(bestR * 0.85 + 255 * 0.15);
+                    const softG = Math.round(bestG * 0.85 + 255 * 0.15);
+                    const softB = Math.round(bestB * 0.85 + 255 * 0.15);
+                    return (softR << 16) | (softG << 8) | softB;
+                };
 
-                const hexNum = (finalR << 16) | (finalG << 8) | finalB;
+                // 画像の上部・中部・下部からそれぞれ代表色を抽出
+                const colTop = pickZoneColor(
+                    0,
+                    Math.floor(size * 0.35),
+                    [201, 166, 255],
+                );
+                const colMid = pickZoneColor(
+                    Math.floor(size * 0.35),
+                    Math.floor(size * 0.7),
+                    [255, 142, 194],
+                );
+                const colBot = pickZoneColor(
+                    Math.floor(size * 0.7),
+                    size,
+                    [255, 224, 150],
+                );
+
+                const hexNum = colMid;
                 const cssHex = `#${hexNum.toString(16).padStart(6, "0")}`;
 
-                resolve({ dataUrl, hexNum, cssHex });
+                resolve({
+                    dataUrl,
+                    hexNum,
+                    cssHex,
+                    paletteHex: [colMid, colTop, colBot],
+                });
             };
             img.src = e.target.result;
         };
@@ -214,6 +247,7 @@ async function submitDreamToFirebase() {
             imageUrl: preparedImageDataUrl,
             colorHex: preparedHexColor,
             colorCss: preparedColorCss,
+            paletteHex: preparedPaletteHex,
             createdAt: serverTimestamp(),
         });
         swipeStage.classList.add("is-disabled");
