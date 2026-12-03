@@ -2,65 +2,63 @@
 <html lang="ja">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>MiREA - あなたの夢を放つ</title>
-        <link rel="stylesheet" href="scss/mobile.css" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+        />
+        <title>MiREA - 視えない夢が見える世界</title>
+        <link rel="stylesheet" href="scss/dream_map.css" />
+        <script type="importmap">
+            {
+                "imports": {
+                    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+                }
+            }
+        </script>
     </head>
     <body>
-        <main class="mobile-app">
-            <header class="app-header">
-                <div class="app-header__logo">MiREA</div>
-                <p class="app-header__sub">視えない夢が見える世界</p>
+        <div id="world-app" class="world-app is-monitor-mode">
+            <div id="canvas-container" class="canvas-container"></div>
+
+            <!-- 体験者スマホ（?mode=explore）でのみ表示されるUI -->
+            <header class="hud-header">
+                <div class="hud-brand">
+                    <span class="hud-brand__title">MiREA</span>
+                    <span class="hud-brand__sub"
+                        >あなたの夢雲が記憶を集めています</span
+                    >
+                </div>
+                <div class="hud-actions">
+                    <button id="btn-pocket" class="hud-btn" type="button">
+                        持ち物 (<span id="pocket-count">0</span>)
+                    </button>
+                </div>
             </header>
 
-            <section class="card-box">
-                <h1 class="card-box__title">あなたの夢の断片を選ぶ</h1>
-                <p class="card-box__desc">
-                    写真フォルダから1枚選ぶと、その色と記憶をまとった<br />あなただけの「夢雲」が生まれます。
+            <!-- 新しい記憶が勝手に持ち物に入ったときの通知トースト -->
+            <div id="collect-toast" class="collect-toast" aria-live="polite">
+                <span class="collect-toast__dot" id="collect-toast-dot"></span>
+                <span class="collect-toast__text"
+                    >夢雲が新しい記憶を持ち帰りました</span
+                >
+            </div>
+
+            <!-- 持ち物（自分の雲が勝手に集めてきた記憶）ドロワー -->
+            <aside id="pocket-drawer" class="pocket-drawer">
+                <div class="pocket-drawer__header">
+                    <h2>持ち物・集まった記憶</h2>
+                    <button id="btn-close-drawer" class="hud-btn" type="button">
+                        閉じる
+                    </button>
+                </div>
+                <p class="pocket-drawer__hint">
+                    あなたの夢雲が空を旅して他の雲とすれ違うと、相手の記憶が持ち物に届きます。
                 </p>
+                <div id="pocket-grid" class="pocket-grid"></div>
+            </aside>
+        </div>
 
-                <label class="photo-picker" for="photo-input">
-                    <input
-                        id="photo-input"
-                        type="file"
-                        accept="image/*"
-                        hidden
-                    />
-                    <div
-                        id="photo-placeholder"
-                        class="photo-picker__placeholder"
-                    >
-                        <span class="photo-picker__icon">☁</span>
-                        <span class="photo-picker__label"
-                            >タップして写真を選ぶ</span
-                        >
-                    </div>
-                    <img
-                        id="photo-preview"
-                        class="photo-picker__preview"
-                        alt="選択した画像"
-                    />
-                </label>
-
-                <div id="swipe-stage" class="swipe-stage is-disabled">
-                    <div class="swipe-stage__guide">
-                        <span class="swipe-stage__arrows">▲ ▲ ▲</span>
-                        <span id="swipe-guide-text"
-                            >写真を選ぶとスワイプで放てます</span
-                        >
-                    </div>
-                    <div id="swipe-orb" class="swipe-orb">
-                        <img id="swipe-orb-img" class="swipe-orb__img" alt="" />
-                    </div>
-                </div>
-
-                <div id="sending-overlay" class="sending-overlay">
-                    <div class="sending-overlay__spinner"></div>
-                    <p>中央の塔へ夢を送信中...</p>
-                </div>
-            </section>
-        </main>
-
-        <script type="module" src="js/mobile.js"></script>
+        <script type="module" src="js/dream_map.js"></script>
     </body>
 </html>
