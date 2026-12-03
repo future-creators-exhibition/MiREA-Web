@@ -31,7 +31,6 @@ const isExploreMode = urlParams.get("mode") === "explore";
 const myDreamId =
     urlParams.get("my") || localStorage.getItem("mirea_my_dream_id") || "";
 
-// 体験者モードで開いたのにまだ夢を放っていない場合は、必ず初回画面（夢を放つ画面）へ戻す
 if (isExploreMode && localStorage.getItem("mirea_has_released") !== "true") {
     window.location.replace("../mobile-client/index.html");
 }
@@ -41,7 +40,7 @@ const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
 
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
-const CLOUD_BASE_SIZE = 0.75;
+const CLOUD_BASE_SIZE = 0.85;
 const WORLD_MAX_RADIUS = 135;
 
 let scene, camera, renderer, controls;
@@ -173,15 +172,15 @@ async function initFirebaseSync() {
 }
 
 function setupLights() {
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xffd6e8, 1.35);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xffd6e8, 1.45);
     hemiLight.position.set(0, 50, 0);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff5fa, 1.05);
+    const dirLight = new THREE.DirectionalLight(0xfff5fa, 1.15);
     dirLight.position.set(25, 45, 30);
     scene.add(dirLight);
 
-    const subLight = new THREE.DirectionalLight(0xe2d4ff, 0.65);
+    const subLight = new THREE.DirectionalLight(0xe2d4ff, 0.75);
     subLight.position.set(-30, 20, -25);
     scene.add(subLight);
 }
@@ -408,20 +407,17 @@ function loadCloudModel() {
 
 function createFallbackCloudMesh() {
     const group = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.85,
-    });
+    const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff });
     const puffs = [
-        { x: 0, y: 0.08, z: 0, r: 0.32 },
-        { x: -0.28, y: -0.02, z: 0.04, r: 0.24 },
-        { x: 0.28, y: -0.02, z: -0.02, r: 0.24 },
-        { x: -0.12, y: -0.04, z: 0.2, r: 0.2 },
-        { x: 0.14, y: -0.03, z: -0.18, r: 0.2 },
+        { x: 0, y: 0.08, z: 0, r: 0.34 },
+        { x: -0.28, y: -0.02, z: 0.04, r: 0.25 },
+        { x: 0.28, y: -0.02, z: -0.02, r: 0.25 },
+        { x: -0.12, y: -0.04, z: 0.22, r: 0.22 },
+        { x: 0.14, y: -0.03, z: -0.2, r: 0.22 },
     ];
     for (const p of puffs) {
         const mesh = new THREE.Mesh(
-            new THREE.SphereGeometry(p.r, 16, 16),
+            new THREE.SphereGeometry(p.r, 20, 20),
             mat.clone(),
         );
         mesh.position.set(p.x, p.y, p.z);
@@ -430,32 +426,145 @@ function createFallbackCloudMesh() {
     return group;
 }
 
-function createColoredCloudInstance(tintHexColor, isMine = false) {
+// ==========================================
+//  すりガラスの雲 ＋ 真ん中の円形写真コア生成
+// ==========================================
+function createCircularPhotoCoreSprite(imageUrl, tintColor) {
+    const size = 128;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+
+    // 初期状態（画像読み込み前やモブ雲用）：中心色の発光コアを描画
+    const drawFallbackCore = () => {
+        ctx.clearRect(0, 0, size, size);
+        const r = Math.round(tintColor.r * 255);
+        const g = Math.round(tintColor.g * 255);
+        const b = Math.round(tintColor.b * 255);
+
+        const grad = ctx.createRadialGradient(
+            size / 2,
+            size / 2,
+            6,
+            size / 2,
+            size / 2,
+            size / 2 - 4,
+        );
+        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 1)`);
+        grad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, 0.85)`);
+        grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2);
+        ctx.fill();
+    };
+
+    drawFallbackCore();
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    if (imageUrl) {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+            ctx.clearRect(0, 0, size, size);
+            ctx.save();
+            // 正円形にクリッピング
+            ctx.beginPath();
+            ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
+            ctx.closePath();
+            ctx.clip();
+
+            ctx.drawImage(img, 0, 0, size, size);
+            ctx.restore();
+
+            // 円のフチを柔らかく光らせる白い内枠
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
+            ctx.stroke();
+
+            texture.needsUpdate = true;
+        };
+        img.src = imageUrl;
+    }
+
+    const spriteMat = new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        depthWrite: false,
+    });
+    const coreSprite = new THREE.Sprite(spriteMat);
+    // 雲の真ん中にすっぽり収まりつつ、すりガラス越しにしっかり見えるサイズ
+    coreSprite.scale.set(0.46, 0.46, 1);
+    coreSprite.renderOrder = 1;
+    return coreSprite;
+}
+
+function createColoredCloudInstance(
+    tintHexColor,
+    isMine = false,
+    imageUrl = "",
+) {
     const wrapper = new THREE.Group();
-    const cloudModel = baseCloudTemplate.clone();
     const tintColor = new THREE.Color(tintHexColor);
 
+    // 1. 中心の核（円形写真コア / 光の核）をど真ん中に配置
+    const coreSprite = createCircularPhotoCoreSprite(imageUrl, tintColor);
+    coreSprite.position.set(0, 0.02, 0);
+    wrapper.add(coreSprite);
+
+    // 2. 外側の雲を「すりガラス（Frosted Glass）」マテリアルにして中の核が透けて見えるようにする
+    const cloudModel = baseCloudTemplate.clone();
+    const frostedGlassMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(0xffffff).lerp(tintColor, 0.16),
+        emissive: tintColor,
+        emissiveIntensity: isMine ? 0.22 : 0.1,
+        roughness: 0.42, // すりガラスのマットな拡散感
+        metalness: 0.0,
+        transmission: 0.72, // 光と背後の核を透過させるすりガラス設定
+        thickness: 1.2, // ガラスの厚み感
+        ior: 1.35, // 屈折率
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false, // 内部のコアが隠れないように深度書き込みをオフ
+    });
+
     cloudModel.traverse((child) => {
-        if (child.isMesh && child.material) {
-            const mat = child.material.clone();
-            mat.color = new THREE.Color(0xffffff).lerp(tintColor, 0.45);
-            if (mat.emissive) {
-                mat.emissive = tintColor;
-                mat.emissiveIntensity = isMine ? 0.55 : 0.38;
-            }
-            child.material = mat;
+        if (child.isMesh) {
+            child.material = frostedGlassMat;
+            child.renderOrder = 2;
         }
     });
     wrapper.add(cloudModel);
 
+    // 3. 自分の雲には足元に淡い光のリングを追加して見つけやすくする
+    if (isMine) {
+        const ringGeo = new THREE.RingGeometry(0.45, 0.56, 32);
+        const ringMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.85,
+        });
+        const myRing = new THREE.Mesh(ringGeo, ringMat);
+        myRing.rotation.x = -Math.PI / 2;
+        myRing.position.y = -0.32;
+        wrapper.add(myRing);
+    }
+
+    // 4. 外周のやわらかいオーラ光
     const glowSprite = createSoftGlowSprite(tintColor);
-    glowSprite.scale.set(isMine ? 2.1 : 1.6, isMine ? 2.1 : 1.6, 1);
+    glowSprite.scale.set(isMine ? 2.2 : 1.5, isMine ? 2.2 : 1.5, 1);
     wrapper.add(glowSprite);
 
+    // 5. 会話時の吹き出しアイコン
     const symbol =
         CHAT_SYMBOLS[Math.floor(Math.random() * CHAT_SYMBOLS.length)];
     const bubbleSprite = createChatBubbleSprite(symbol);
-    bubbleSprite.position.set(0, 0.78, 0);
+    bubbleSprite.position.set(0, 0.82, 0);
     bubbleSprite.scale.set(0.01, 0.01, 1);
     bubbleSprite.visible = false;
     wrapper.add(bubbleSprite);
@@ -472,8 +581,8 @@ function createSoftGlowSprite(threeColor) {
     const g = Math.round(threeColor.g * 255);
     const b = Math.round(threeColor.b * 255);
     const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.55)`);
-    grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.2)`);
+    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.45)`);
+    grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.16)`);
     grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 64);
@@ -565,6 +674,7 @@ function spawnInitialClouds() {
         const { wrapper, bubbleSprite } = createColoredCloudInstance(
             col,
             false,
+            "",
         );
         wrapper.position.set(posX, posY, posZ);
         scene.add(wrapper);
@@ -603,6 +713,7 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
     const { wrapper, bubbleSprite } = createColoredCloudInstance(
         dreamMeta.colorHex,
         isMine,
+        dreamMeta.imageUrl,
     );
     wrapper.position.set(posX, posY, posZ);
     scene.add(wrapper);
@@ -633,9 +744,11 @@ function spawnCloudFromTowerDoor(
 ) {
     doorKeepOpenTimer = 3.2;
 
+    const imageUrl = dreamMeta ? dreamMeta.imageUrl : "";
     const { wrapper, bubbleSprite } = createColoredCloudInstance(
         tintHexColor,
         isMine,
+        imageUrl,
     );
     wrapper.position.set(0, 3.0, 3.4);
     wrapper.scale.setScalar(0.25);
@@ -676,9 +789,6 @@ function spawnCloudFromTowerDoor(
     });
 }
 
-// ==========================================
-//  体験者スマホ用：勝手に持ち物に記憶が入る仕組み
-// ==========================================
 function setupExploreUI() {
     const drawer = document.getElementById("pocket-drawer");
     document.getElementById("btn-pocket")?.addEventListener("click", () => {
@@ -692,7 +802,6 @@ function setupExploreUI() {
 }
 
 function startAutoCollectWander() {
-    // 自分の雲が空間を漂いながら他の雲と出会ったていで、定期的に未収集の記憶を自動で持ち物へ届ける
     setInterval(() => {
         const uncollected = otherDreamsPool.filter(
             (m) => !savedPocketIds.has(m.id),
