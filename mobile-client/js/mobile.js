@@ -32,10 +32,8 @@ function redirectIfAlreadyReleased() {
     return false;
 }
 
-// 1. ページ読み込み直後にチェック
 redirectIfAlreadyReleased();
 
-// 2. スマホの「戻る」ボタン（キャッシュ復元）で戻ってきた瞬間にも即ブロックして飛ばす
 window.addEventListener("pageshow", () => {
     redirectIfAlreadyReleased();
 });
@@ -220,7 +218,6 @@ async function submitDreamToFirebase() {
         });
         swipeStage.classList.add("is-disabled");
 
-        // 1人1回制限の記録を保存
         localStorage.setItem("mirea_has_released", "true");
         localStorage.setItem("mirea_my_dream_id", docRef.id);
 
@@ -236,4 +233,3 @@ async function submitDreamToFirebase() {
 }
 
 init();
-s;
