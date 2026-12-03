@@ -25,52 +25,35 @@
             <header class="hud-header">
                 <div class="hud-brand">
                     <span class="hud-brand__title">MiREA</span>
-                    <span class="hud-brand__sub">雲をタップして記憶を覗く</span>
+                    <span class="hud-brand__sub"
+                        >あなたの夢雲が記憶を集めています</span
+                    >
                 </div>
                 <div class="hud-actions">
-                    <a
-                        href="../mobile-client/index.html"
-                        class="hud-btn hud-btn--accent"
-                        >＋ 夢を放つ</a
-                    >
                     <button id="btn-pocket" class="hud-btn" type="button">
                         持ち物 (<span id="pocket-count">0</span>)
                     </button>
                 </div>
             </header>
 
-            <!-- 空間の雲をタップしたときの記憶プレビューカード -->
-            <div id="memory-card" class="memory-card" aria-hidden="true">
-                <button
-                    id="btn-close-memory"
-                    class="memory-card__close"
-                    type="button"
+            <!-- 新しい記憶が勝手に持ち物に入ったときの通知トースト -->
+            <div id="collect-toast" class="collect-toast" aria-live="polite">
+                <span class="collect-toast__dot" id="collect-toast-dot"></span>
+                <span class="collect-toast__text"
+                    >夢雲が新しい記憶を持ち帰りました</span
                 >
-                    ×
-                </button>
-                <div class="memory-card__badge" id="memory-card-color"></div>
-                <img
-                    id="memory-card-img"
-                    class="memory-card__img"
-                    src=""
-                    alt="記憶の断片"
-                />
-                <p id="memory-card-text" class="memory-card__text">
-                    誰かの視えない夢の断片
-                </p>
-                <span class="memory-card__saved">✦ 持ち物に保存しました</span>
             </div>
 
-            <!-- 持ち物（集めた夢・自分の夢）ドロワー -->
+            <!-- 持ち物（自分の雲が勝手に集めてきた記憶）ドロワー -->
             <aside id="pocket-drawer" class="pocket-drawer">
                 <div class="pocket-drawer__header">
-                    <h2>持ち物・集めた夢</h2>
+                    <h2>持ち物・集まった記憶</h2>
                     <button id="btn-close-drawer" class="hud-btn" type="button">
                         閉じる
                     </button>
                 </div>
                 <p class="pocket-drawer__hint">
-                    空間に浮かぶ雲をタップすると、その人の記憶を持ち物に集められます。
+                    あなたの夢雲が空を旅して他の雲とすれ違うと、相手の記憶が持ち物に届きます。
                 </p>
                 <div id="pocket-grid" class="pocket-grid"></div>
             </aside>

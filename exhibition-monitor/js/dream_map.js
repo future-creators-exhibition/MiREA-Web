@@ -26,6 +26,16 @@ const firebaseConfig = {
     measurementId: "G-WBB27P30W8",
 };
 
+const urlParams = new URLSearchParams(window.location.search);
+const isExploreMode = urlParams.get("mode") === "explore";
+const myDreamId =
+    urlParams.get("my") || localStorage.getItem("mirea_my_dream_id") || "";
+
+// 体験者モードで開いたのにまだ夢を放っていない場合は、必ず初回画面（夢を放つ画面）へ戻す
+if (isExploreMode && localStorage.getItem("mirea_has_released") !== "true") {
+    window.location.replace("../mobile-client/index.html");
+}
+
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
@@ -33,9 +43,6 @@ const db = getFirestore(firebaseApp);
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
 const CLOUD_BASE_SIZE = 0.75;
 const WORLD_MAX_RADIUS = 135;
-
-const urlParams = new URLSearchParams(window.location.search);
-const isExploreMode = urlParams.get("mode") === "explore";
 
 let scene, camera, renderer, controls;
 let skyUniforms;
@@ -49,12 +56,11 @@ let dreamClusters = [];
 let connectionLinesMesh = null;
 const clock = new THREE.Clock();
 
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-
 const knownDocIds = new Set();
 const savedPocketIds = new Set();
+const otherDreamsPool = [];
 let isInitialSnapshotLoaded = false;
+let toastTimeoutId = null;
 
 const CHAT_SYMBOLS = ["♡", "♪", "✦", "✧", "☁"];
 
@@ -92,7 +98,7 @@ async function init() {
         controls.enabled = true;
         camera.position.set(14, 12, 28);
         setupExploreUI();
-        setupCanvasTapDetection();
+        startAutoCollectWander();
     } else {
         appEl.classList.add("is-monitor-mode");
         controls.enabled = false;
@@ -129,7 +135,7 @@ async function initFirebaseSync() {
     );
 
     onSnapshot(dreamsQuery, (snapshot) => {
-        snapshot.docChanges().forEach((change, index) => {
+        snapshot.docChanges().forEach((change) => {
             if (change.type === "added") {
                 const docId = change.doc.id;
                 if (knownDocIds.has(docId)) return;
@@ -145,23 +151,20 @@ async function initFirebaseSync() {
                     colorHex: hexColor,
                     colorCss: data.colorCss || "#ff8ec2",
                     imageUrl: data.imageUrl || "",
-                    note: data.note || "視えない夢の断片",
                 };
 
-                // 最新の1件（自分が放った直後の夢）を自動で持ち物に入れておく
-                if (
-                    isExploreMode &&
-                    !isInitialSnapshotLoaded &&
-                    index === 0 &&
-                    dreamMeta.imageUrl
-                ) {
-                    addToPocket(dreamMeta);
+                const isMine = Boolean(myDreamId && docId === myDreamId);
+
+                if (isMine && isExploreMode && dreamMeta.imageUrl) {
+                    addToPocket(dreamMeta, true, false);
+                } else if (!isMine && dreamMeta.imageUrl) {
+                    otherDreamsPool.push(dreamMeta);
                 }
 
                 if (!isInitialSnapshotLoaded) {
-                    spawnExistingUserCloud(dreamMeta);
+                    spawnExistingUserCloud(dreamMeta, isMine);
                 } else {
-                    spawnCloudFromTowerDoor(hexColor, dreamMeta);
+                    spawnCloudFromTowerDoor(hexColor, dreamMeta, isMine);
                 }
             }
         });
@@ -427,7 +430,7 @@ function createFallbackCloudMesh() {
     return group;
 }
 
-function createColoredCloudInstance(tintHexColor, dreamMeta = null) {
+function createColoredCloudInstance(tintHexColor, isMine = false) {
     const wrapper = new THREE.Group();
     const cloudModel = baseCloudTemplate.clone();
     const tintColor = new THREE.Color(tintHexColor);
@@ -438,18 +441,15 @@ function createColoredCloudInstance(tintHexColor, dreamMeta = null) {
             mat.color = new THREE.Color(0xffffff).lerp(tintColor, 0.45);
             if (mat.emissive) {
                 mat.emissive = tintColor;
-                mat.emissiveIntensity = 0.38;
+                mat.emissiveIntensity = isMine ? 0.55 : 0.38;
             }
             child.material = mat;
-        }
-        if (dreamMeta) {
-            child.userData.dreamMeta = dreamMeta;
         }
     });
     wrapper.add(cloudModel);
 
     const glowSprite = createSoftGlowSprite(tintColor);
-    glowSprite.scale.set(1.6, 1.6, 1);
+    glowSprite.scale.set(isMine ? 2.1 : 1.6, isMine ? 2.1 : 1.6, 1);
     wrapper.add(glowSprite);
 
     const symbol =
@@ -562,13 +562,18 @@ function spawnInitialClouds() {
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
         const posY = cluster.y + (Math.random() - 0.5) * 2.8;
 
-        const { wrapper, bubbleSprite } = createColoredCloudInstance(col, null);
+        const { wrapper, bubbleSprite } = createColoredCloudInstance(
+            col,
+            false,
+        );
         wrapper.position.set(posX, posY, posZ);
         scene.add(wrapper);
 
         cloudAvatars.push({
             mesh: wrapper,
             bubbleSprite,
+            dreamMeta: null,
+            isMine: false,
             state: "FLOATING",
             emergeProgress: 1,
             clusterIndex: clusterIdx,
@@ -584,18 +589,20 @@ function spawnInitialClouds() {
     }
 }
 
-function spawnExistingUserCloud(dreamMeta) {
-    const clusterIdx = Math.floor(Math.random() * dreamClusters.length);
+function spawnExistingUserCloud(dreamMeta, isMine = false) {
+    const clusterIdx = isMine
+        ? 0
+        : Math.floor(Math.random() * dreamClusters.length);
     const cluster = dreamClusters[clusterIdx];
     const localAngle = Math.random() * Math.PI * 2;
-    const localDist = 1.5 + Math.random() * 5.0;
+    const localDist = 1.5 + Math.random() * 4.0;
     const posX = cluster.x + Math.cos(localAngle) * localDist;
     const posZ = cluster.z + Math.sin(localAngle) * localDist;
-    const posY = cluster.y + (Math.random() - 0.5) * 2.4;
+    const posY = cluster.y + (Math.random() - 0.5) * 2.0;
 
     const { wrapper, bubbleSprite } = createColoredCloudInstance(
         dreamMeta.colorHex,
-        dreamMeta,
+        isMine,
     );
     wrapper.position.set(posX, posY, posZ);
     scene.add(wrapper);
@@ -603,6 +610,8 @@ function spawnExistingUserCloud(dreamMeta) {
     cloudAvatars.push({
         mesh: wrapper,
         bubbleSprite,
+        dreamMeta,
+        isMine,
         state: "FLOATING",
         emergeProgress: 1,
         clusterIndex: clusterIdx,
@@ -617,18 +626,24 @@ function spawnExistingUserCloud(dreamMeta) {
     });
 }
 
-function spawnCloudFromTowerDoor(tintHexColor = 0xff8ec2, dreamMeta = null) {
+function spawnCloudFromTowerDoor(
+    tintHexColor = 0xff8ec2,
+    dreamMeta = null,
+    isMine = false,
+) {
     doorKeepOpenTimer = 3.2;
 
     const { wrapper, bubbleSprite } = createColoredCloudInstance(
         tintHexColor,
-        dreamMeta,
+        isMine,
     );
     wrapper.position.set(0, 3.0, 3.4);
     wrapper.scale.setScalar(0.25);
     scene.add(wrapper);
 
-    const targetClusterIdx = Math.floor(Math.random() * dreamClusters.length);
+    const targetClusterIdx = isMine
+        ? 0
+        : Math.floor(Math.random() * dreamClusters.length);
     const spreadAngle = (Math.random() - 0.5) * Math.PI * 0.85;
     const targetDist = 12 + Math.random() * 14;
     const targetHeight = 3.2 + Math.random() * 5.0;
@@ -642,6 +657,8 @@ function spawnCloudFromTowerDoor(tintHexColor = 0xff8ec2, dreamMeta = null) {
     cloudAvatars.push({
         mesh: wrapper,
         bubbleSprite,
+        dreamMeta,
+        isMine,
         state: "EMERGING",
         emergeProgress: 0,
         startScale: 0.25,
@@ -660,7 +677,7 @@ function spawnCloudFromTowerDoor(tintHexColor = 0xff8ec2, dreamMeta = null) {
 }
 
 // ==========================================
-//  体験者スマホ用：UI・雲タップ・持ち物保存
+//  体験者スマホ用：勝手に持ち物に記憶が入る仕組み
 // ==========================================
 function setupExploreUI() {
     const drawer = document.getElementById("pocket-drawer");
@@ -672,61 +689,39 @@ function setupExploreUI() {
         ?.addEventListener("click", () => {
             drawer.classList.remove("is-open");
         });
-    document
-        .getElementById("btn-close-memory")
-        ?.addEventListener("click", () => {
-            document
-                .getElementById("memory-card")
-                .classList.remove("is-visible");
-        });
 }
 
-function setupCanvasTapDetection() {
-    const canvas = renderer.domElement;
-    let downX = 0;
-    let downY = 0;
+function startAutoCollectWander() {
+    // 自分の雲が空間を漂いながら他の雲と出会ったていで、定期的に未収集の記憶を自動で持ち物へ届ける
+    setInterval(() => {
+        const uncollected = otherDreamsPool.filter(
+            (m) => !savedPocketIds.has(m.id),
+        );
+        if (uncollected.length === 0) return;
 
-    canvas.addEventListener("pointerdown", (e) => {
-        downX = e.clientX;
-        downY = e.clientY;
-    });
-
-    canvas.addEventListener("pointerup", (e) => {
-        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return;
-
-        pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-        pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-
-        raycaster.setFromCamera(pointer, camera);
-        const intersects = raycaster.intersectObjects(scene.children, true);
-
-        for (const hit of intersects) {
-            if (hit.object.userData && hit.object.userData.dreamMeta) {
-                const meta = hit.object.userData.dreamMeta;
-                if (meta.imageUrl) {
-                    showMemoryCard(meta);
-                    addToPocket(meta);
-                }
-                break;
-            }
-        }
-    });
+        const picked =
+            uncollected[Math.floor(Math.random() * uncollected.length)];
+        addToPocket(picked, false, true);
+    }, 8500);
 }
 
-function showMemoryCard(meta) {
-    const card = document.getElementById("memory-card");
-    const img = document.getElementById("memory-card-img");
-    const text = document.getElementById("memory-card-text");
-    const badge = document.getElementById("memory-card-color");
+function showCollectToast(colorCss) {
+    const toast = document.getElementById("collect-toast");
+    const dot = document.getElementById("collect-toast-dot");
+    if (!toast || !dot) return;
 
-    img.src = meta.imageUrl;
-    text.textContent = meta.note;
-    badge.style.backgroundColor = meta.colorCss;
-    card.classList.add("is-visible");
+    dot.style.backgroundColor = colorCss || "#ff8ec2";
+    toast.classList.add("is-visible");
+
+    if (toastTimeoutId) clearTimeout(toastTimeoutId);
+    toastTimeoutId = setTimeout(() => {
+        toast.classList.remove("is-visible");
+    }, 3000);
 }
 
-function addToPocket(meta) {
-    if (!meta.id || savedPocketIds.has(meta.id)) return;
+function addToPocket(meta, isSelf = false, notify = true) {
+    if (!meta || !meta.id || !meta.imageUrl || savedPocketIds.has(meta.id))
+        return;
     savedPocketIds.add(meta.id);
 
     const countEl = document.getElementById("pocket-count");
@@ -739,20 +734,16 @@ function addToPocket(meta) {
     item.className = "pocket-item";
     item.innerHTML = `
     <img src="${meta.imageUrl}" alt="" />
-    <div class="pocket-item__meta">
+    <span class="pocket-item__tag">
       <span class="pocket-item__dot" style="background:${meta.colorCss}"></span>
-      <p>${escapeHtml(meta.note)}</p>
-    </div>
+      ${isSelf ? "あなたの夢" : "出会った記憶"}
+    </span>
   `;
     grid.prepend(item);
-}
 
-function escapeHtml(str) {
-    return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+    if (notify && !isSelf) {
+        showCollectToast(meta.colorCss);
+    }
 }
 
 function animate() {
@@ -921,17 +912,28 @@ function updateCloudAvatars(delta, elapsed) {
                 b.vz += (dz / d) * push;
             }
 
+            const involvesMine = a.isMine || b.isMine;
+            const chatChance = involvesMine ? 0.04 : 0.008;
+
             if (
-                d < 2.8 &&
+                d < 3.0 &&
                 a.chatTimer <= 0 &&
                 b.chatTimer <= 0 &&
-                Math.random() < 0.008
+                Math.random() < chatChance
             ) {
                 const chatDuration = 3.0 + Math.random() * 2.5;
                 a.chatTimer = chatDuration;
                 b.chatTimer = chatDuration;
                 a.chatPartner = b;
                 b.chatPartner = a;
+
+                if (isExploreMode) {
+                    if (a.isMine && b.dreamMeta) {
+                        addToPocket(b.dreamMeta, false, true);
+                    } else if (b.isMine && a.dreamMeta) {
+                        addToPocket(a.dreamMeta, false, true);
+                    }
+                }
             }
         }
 
