@@ -45,12 +45,10 @@ const WORLD_MAX_RADIUS = 165;
 
 let scene, camera, renderer, controls;
 let skyUniforms;
-let gridDomeGroup, innerGridSphere, outerGridSphere;
+let gridDomeGroup, innerGridLines, outerGridLines;
 let towerGroup, leftDoor, rightDoor, doorLight;
-let towerCloudClusters = [];
 let towerOrbitalRings = [];
 let towerPileusVeils = [];
-let towerLightningLights = [];
 let cumulonimbusUniforms = null;
 let doorOpenProgress = 0;
 let doorKeepOpenTimer = 0;
@@ -75,20 +73,24 @@ async function init() {
     const container = document.getElementById("canvas-container");
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xfff2f8, 0.0028);
+    scene.fog = new THREE.FogExp2(0xfff2f8, 0.002);
 
     camera = new THREE.PerspectiveCamera(
-        55,
+        52,
         window.innerWidth / window.innerHeight,
         0.1,
-        800,
+        750,
     );
 
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        powerPreference: "high-performance",
+    });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.05;
     renderer.domElement.style.touchAction = "none";
     container.appendChild(renderer.domElement);
 
@@ -101,7 +103,7 @@ async function init() {
     controls.rotateSpeed = 0.75;
     controls.maxPolarAngle = Math.PI * 0.85;
     controls.minPolarAngle = Math.PI * 0.15;
-    controls.minDistance = 18;
+    controls.minDistance = 20;
     controls.maxDistance = 195;
     controls.target.set(0, 4.0, 0);
 
@@ -118,7 +120,7 @@ async function init() {
     if (isExploreMode) {
         appEl.classList.remove("is-monitor-mode");
         controls.enabled = true;
-        camera.position.set(26, 14, 52);
+        camera.position.set(28, 14, 56);
         setupExploreUI();
         startAutoCollectWander();
     } else {
@@ -153,7 +155,7 @@ async function initFirebaseSync() {
     const dreamsQuery = query(
         collection(db, "dreams"),
         orderBy("createdAt", "desc"),
-        limit(80),
+        limit(60),
     );
 
     onSnapshot(dreamsQuery, (snapshot) => {
@@ -229,11 +231,11 @@ function createAnimatedDreamSky() {
     skyUniforms = {
         uTime: { value: 0 },
         uColorTop: { value: new THREE.Color(0xe4d4ff) },
-        uColorMid: { value: new THREE.Color(0xffd4e7) },
-        uColorBottom: { value: new THREE.Color(0xf6f0ff) },
+        uColorMid: { value: new THREE.Color(0xffd6e8) },
+        uColorBottom: { value: new THREE.Color(0xf7f2ff) },
     };
 
-    const skyGeo = new THREE.SphereGeometry(380, 36, 36);
+    const skyGeo = new THREE.SphereGeometry(380, 28, 28);
     const skyMat = new THREE.ShaderMaterial({
         uniforms: skyUniforms,
         side: THREE.BackSide,
@@ -271,58 +273,150 @@ function createAnimatedDreamSky() {
 }
 
 // ==========================================
-//  地面なし・360度グリッドドーム（天球座標空間）
+//  クリーンな緯度・経度のみの「極細黒グリッド天球」＋「交点ランダム黒ドット」
 // ==========================================
+function createLatitudeLongitudeGrid(radius, latSegments, lonSegments) {
+    const linePositions = [];
+    const intersections = [];
+
+    // 緯線（横のリング）と交点座標の収集
+    for (let lat = 1; lat < latSegments; lat++) {
+        const phi = (lat / latSegments) * Math.PI;
+        const y = radius * Math.cos(phi);
+        const r = radius * Math.sin(phi);
+
+        for (let lon = 0; lon < lonSegments; lon++) {
+            const theta1 = (lon / lonSegments) * Math.PI * 2;
+            const theta2 = ((lon + 1) / lonSegments) * Math.PI * 2;
+
+            const x1 = r * Math.cos(theta1);
+            const z1 = r * Math.sin(theta1);
+            const x2 = r * Math.cos(theta2);
+            const z2 = r * Math.sin(theta2);
+
+            linePositions.push(x1, y, z1, x2, y, z2);
+            intersections.push(x1, y, z1);
+        }
+    }
+
+    // 経線（縦のアーチ）
+    for (let lon = 0; lon < lonSegments; lon++) {
+        const theta = (lon / lonSegments) * Math.PI * 2;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+
+        for (let lat = 0; lat < latSegments; lat++) {
+            const phi1 = (lat / latSegments) * Math.PI;
+            const phi2 = ((lat + 1) / latSegments) * Math.PI;
+
+            const r1 = radius * Math.sin(phi1);
+            const y1 = radius * Math.cos(phi1);
+            const r2 = radius * Math.sin(phi2);
+            const y2 = radius * Math.cos(phi2);
+
+            linePositions.push(
+                r1 * cosT,
+                y1,
+                r1 * sinT,
+                r2 * cosT,
+                y2,
+                r2 * sinT,
+            );
+        }
+    }
+
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(linePositions, 3),
+    );
+
+    return { lineGeo, intersections };
+}
+
+function createCircleDotTexture() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#18141e";
+    ctx.beginPath();
+    ctx.arc(16, 16, 12, 0, Math.PI * 2);
+    ctx.fill();
+    return new THREE.CanvasTexture(canvas);
+}
+
 function createCelestialGridDome() {
     gridDomeGroup = new THREE.Group();
     scene.add(gridDomeGroup);
 
-    const innerGeo = new THREE.SphereGeometry(240, 48, 32);
-    const innerWire = new THREE.WireframeGeometry(innerGeo);
+    const blackLineColor = 0x1a1523;
+    const dotTexture = createCircleDotTexture();
+
+    // 1. 内側メイン天球グリッド（斜め線なしの純粋な四角格子・極細黒線）
+    const innerGrid = createLatitudeLongitudeGrid(215, 22, 44);
     const innerMat = new THREE.LineBasicMaterial({
-        color: 0xe89ec0,
+        color: blackLineColor,
         transparent: true,
-        opacity: 0.25,
+        opacity: 0.16,
     });
-    innerGridSphere = new THREE.LineSegments(innerWire, innerMat);
-    gridDomeGroup.add(innerGridSphere);
+    innerGridLines = new THREE.LineSegments(innerGrid.lineGeo, innerMat);
+    gridDomeGroup.add(innerGridLines);
 
-    const outerGeo = new THREE.SphereGeometry(295, 24, 16);
-    const outerWire = new THREE.WireframeGeometry(outerGeo);
+    // 内側グリッドの交点からランダムに選んだ位置に小さな黒い丸ドットを配置
+    const randomDotPositions = [];
+    const totalIntersections = innerGrid.intersections.length / 3;
+    for (let i = 0; i < totalIntersections; i++) {
+        // 約28%の交点にランダムで小さな黒丸を配置
+        if (Math.random() < 0.28) {
+            randomDotPositions.push(
+                innerGrid.intersections[i * 3],
+                innerGrid.intersections[i * 3 + 1],
+                innerGrid.intersections[i * 3 + 2],
+            );
+        }
+    }
+
+    const dotGeo = new THREE.BufferGeometry();
+    dotGeo.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(randomDotPositions, 3),
+    );
+    const dotMat = new THREE.PointsMaterial({
+        map: dotTexture,
+        size: 2.3,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+    });
+    const intersectionDots = new THREE.Points(dotGeo, dotMat);
+    innerGridLines.add(intersectionDots);
+
+    // 2. 外側サブ天球グリッド（少し傾いた極細の黒線ドーム）
+    const outerGrid = createLatitudeLongitudeGrid(275, 14, 28);
     const outerMat = new THREE.LineBasicMaterial({
-        color: 0xc2a8f0,
+        color: blackLineColor,
         transparent: true,
-        opacity: 0.2,
+        opacity: 0.1,
     });
-    outerGridSphere = new THREE.LineSegments(outerWire, outerMat);
-    outerGridSphere.rotation.z = 0.28;
-    gridDomeGroup.add(outerGridSphere);
+    outerGridLines = new THREE.LineSegments(outerGrid.lineGeo, outerMat);
+    outerGridLines.rotation.z = 0.24;
+    gridDomeGroup.add(outerGridLines);
 
+    // 3. 赤道＆軌道ライン（細い黒線）
     const bandConfigs = [
-        { radius: 225, color: 0xe58eb5, opacity: 0.36, rx: Math.PI / 2, rz: 0 },
-        {
-            radius: 225,
-            color: 0xb99ef0,
-            opacity: 0.26,
-            rx: Math.PI / 2.4,
-            rz: 0.35,
-        },
-        {
-            radius: 225,
-            color: 0xf4a4c6,
-            opacity: 0.22,
-            rx: Math.PI / 1.7,
-            rz: -0.35,
-        },
+        { radius: 205, rx: Math.PI / 2, rz: 0, opacity: 0.22 },
+        { radius: 205, rx: Math.PI / 2.35, rz: 0.32, opacity: 0.14 },
+        { radius: 205, rx: Math.PI / 1.75, rz: -0.32, opacity: 0.14 },
     ];
     for (const b of bandConfigs) {
         const ringGeo = new THREE.RingGeometry(
-            b.radius - 0.35,
-            b.radius + 0.35,
-            144,
+            b.radius - 0.18,
+            b.radius + 0.18,
+            128,
         );
         const ringMat = new THREE.MeshBasicMaterial({
-            color: b.color,
+            color: blackLineColor,
             side: THREE.DoubleSide,
             transparent: true,
             opacity: b.opacity,
@@ -332,85 +426,94 @@ function createCelestialGridDome() {
         ring.rotation.z = b.rz;
         gridDomeGroup.add(ring);
     }
-
-    const polarYPositions = [215, -215];
-    for (const py of polarYPositions) {
-        [18, 36, 58].forEach((r, idx) => {
-            const pGeo = new THREE.RingGeometry(r - 0.25, r + 0.25, 96);
-            const pMat = new THREE.MeshBasicMaterial({
-                color: idx === 0 ? 0xffffff : 0xe58eb5,
-                side: THREE.DoubleSide,
-                transparent: true,
-                opacity: 0.42 - idx * 0.1,
-            });
-            const pRing = new THREE.Mesh(pGeo, pMat);
-            pRing.rotation.x = Math.PI / 2;
-            pRing.position.y = py;
-            gridDomeGroup.add(pRing);
-        });
-    }
-
-    const nodeCount = 260;
-    const nodePositions = new Float32Array(nodeCount * 3);
-    for (let i = 0; i < nodeCount; i++) {
-        const u = Math.random();
-        const v = Math.random();
-        const theta = u * 2.0 * Math.PI;
-        const phi = Math.acos(2.0 * v - 1.0);
-        const r = 238;
-        nodePositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-        nodePositions[i * 3 + 1] = r * Math.cos(phi);
-        nodePositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-    }
-    const nodeGeo = new THREE.BufferGeometry();
-    nodeGeo.setAttribute(
-        "position",
-        new THREE.BufferAttribute(nodePositions, 3),
-    );
-    const nodeMat = new THREE.PointsMaterial({
-        color: 0xffffff,
-        size: 1.8,
-        transparent: true,
-        opacity: 0.75,
-    });
-    gridDomeGroup.add(new THREE.Points(nodeGeo, nodeMat));
 }
 
 // ==========================================
-//  積乱雲専用シェーダー（陰影コントラスト ＋ 遠雷インナーグロー）
+//  滑らかな有機的ノイズ（パーツ感のない自然な雲のうねり用）
 // ==========================================
-function createCumulonimbusShaderMaterial() {
+function hash3(x, y, z) {
+    const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+    return h - Math.floor(h);
+}
+
+function noise3D(x, y, z) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const iz = Math.floor(z);
+    const fx = x - ix;
+    const fy = y - iy;
+    const fz = z - iz;
+
+    // 5次エルミート補間で法線のカクつき・パーツ感を完全に消す
+    const ux = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0);
+    const uy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0);
+    const uz = fz * fz * fz * (fz * (fz * 6.0 - 15.0) + 10.0);
+
+    const n000 = hash3(ix, iy, iz);
+    const n100 = hash3(ix + 1, iy, iz);
+    const n010 = hash3(ix, iy + 1, iz);
+    const n110 = hash3(ix + 1, iy + 1, iz);
+    const n001 = hash3(ix, iy, iz + 1);
+    const n101 = hash3(ix + 1, iy, iz + 1);
+    const n011 = hash3(ix, iy + 1, iz + 1);
+    const n111 = hash3(ix + 1, iy + 1, iz + 1);
+
+    const nx00 = n000 + (n100 - n000) * ux;
+    const nx10 = n010 + (n110 - n010) * ux;
+    const nx01 = n001 + (n101 - n001) * ux;
+    const nx11 = n011 + (n111 - n011) * ux;
+
+    const nxy0 = nx00 + (nx10 - nx00) * uy;
+    const nxy1 = nx01 + (nx11 - nx01) * uy;
+
+    return nxy0 + (nxy1 - nxy0) * uz;
+}
+
+// 大きなうねり中心の自然な雲FBM（細かいブツブツを抑えて雄大に）
+function smoothCloudFbm(x, y, z) {
+    let value = 0.0;
+    let amp = 0.62;
+    let freq = 1.0;
+    for (let i = 0; i < 3; i++) {
+        const n = noise3D(x * freq, y * freq, z * freq);
+        // 尖った谷間を作らず滑らかに膨らませる
+        const puff = Math.sin(n * Math.PI * 0.85);
+        value += puff * amp;
+        freq *= 1.85;
+        amp *= 0.42;
+    }
+    return value;
+}
+
+// ==========================================
+//  自然な大気散乱を持つ「積乱雲シェーダー」
+// ==========================================
+function createSolidCumulonimbusMaterial() {
     cumulonimbusUniforms = {
-        uTime: { value: 0 },
-        uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
-        uTopColor: { value: new THREE.Color(0xffffff) }, // 頂上・光が当たる面（純白）
-        uMidColor: { value: new THREE.Color(0xffe6f2) }, // 中間面（淡いミルキーピンク）
-        uShadowColor: { value: new THREE.Color(0xcab8eb) }, // 谷間・雲底の影（ペールラベンダー）
-        uGlowColor: { value: new THREE.Color(0xff94c6) }, // 内部で光る遠雷パルス（ローズピンク）
+        uSunDir: { value: new THREE.Vector3(0.55, 0.78, 0.42).normalize() },
+        uHighlightColor: { value: new THREE.Color(0xffffff) },
+        uMidColor: { value: new THREE.Color(0xfff0f7) },
+        uShadowColor: { value: new THREE.Color(0xd8c8f0) },
+        uDeepCrevice: { value: new THREE.Color(0xc2b0e3) },
+        uGlowColor: { value: new THREE.Color(0xff96ca) },
         uFlashIntensity: { value: 0.0 },
         uFlashCenter: { value: new THREE.Vector3(0, 6, 0) },
     };
 
     return new THREE.ShaderMaterial({
         uniforms: cumulonimbusUniforms,
-        transparent: true,
+        transparent: false,
         depthWrite: true,
         vertexShader: `
-      uniform float uTime;
+      attribute float aCrevice;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
-      varying vec3 vLocalPos;
       varying vec3 vViewDir;
+      varying float vCrevice;
 
       void main() {
-        vLocalPos = position;
-        // 雲の表面がわずかにうねるプロシージャル変位
-        float boil = sin(position.x * 2.8 + uTime * 0.9) * 0.045
-                   + cos(position.y * 3.1 - uTime * 0.7) * 0.045
-                   + sin(position.z * 2.6 + uTime * 0.8) * 0.045;
-        vec3 displaced = position + normal * boil;
-
-        vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
+        vCrevice = aCrevice;
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
         vWorldPos = worldPos.xyz;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
         vViewDir = normalize(cameraPosition - worldPos.xyz);
@@ -418,158 +521,145 @@ function createCumulonimbusShaderMaterial() {
       }
     `,
         fragmentShader: `
-      uniform float uTime;
       uniform vec3 uSunDir;
-      uniform vec3 uTopColor;
+      uniform vec3 uHighlightColor;
       uniform vec3 uMidColor;
       uniform vec3 uShadowColor;
+      uniform vec3 uDeepCrevice;
       uniform vec3 uGlowColor;
       uniform float uFlashIntensity;
       uniform vec3 uFlashCenter;
 
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
-      varying vec3 vLocalPos;
       varying vec3 vViewDir;
+      varying float vCrevice;
 
       void main() {
         vec3 n = normalize(vWorldNormal);
         vec3 v = normalize(vViewDir);
 
-        // 1. 太陽光と高さによる積乱雲特有の立体陰影
-        float sunDot = dot(n, uSunDir) * 0.5 + 0.5;
-        float heightFactor = clamp((vWorldPos.y + 12.0) / 34.0, 0.0, 1.0);
-        float lightMix = clamp(sunDot * 0.68 + heightFactor * 0.32, 0.0, 1.0);
+        // 柔らかいハーフランバート陰影（パーツの境目を強調しすぎない）
+        float ndotl = dot(n, uSunDir) * 0.5 + 0.5;
+        float heightShade = clamp((vWorldPos.y + 13.0) / 34.0, 0.0, 1.0);
+        float shade = clamp(ndotl * 0.58 + heightShade * 0.27 + vCrevice * 0.18, 0.0, 1.0);
 
-        vec3 baseCol = mix(uShadowColor, uMidColor, smoothstep(0.15, 0.62, lightMix));
-        baseCol = mix(baseCol, uTopColor, smoothstep(0.55, 0.95, lightMix));
+        vec3 col = mix(uDeepCrevice, uShadowColor, smoothstep(0.05, 0.38, shade));
+        col = mix(col, uMidColor, smoothstep(0.32, 0.68, shade));
+        col = mix(col, uHighlightColor, smoothstep(0.60, 0.90, shade));
 
-        // 2. 雲の輪郭の柔らかいエッジ透過（ポリゴン感を消す）
+        // 輪郭の大気散乱（エッジがふんわり白く溶け込むことで自然な雲の質感に）
         float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
-        float rimSoft = pow(1.0 - ndotv, 1.8);
-        baseCol = mix(baseCol, vec3(1.0, 0.96, 0.99), rimSoft * 0.55);
+        float airScatter = pow(1.0 - ndotv, 2.2);
+        col = mix(col, vec3(1.0, 0.98, 0.99), airScatter * 0.52);
 
-        // 3. 雲の奥から透ける夢の雷光（遠雷インナーグロー）
+        // 遠雷インナーグロー
         float distToFlash = distance(vWorldPos, uFlashCenter);
-        float flashFalloff = exp(-distToFlash * 0.14) * uFlashIntensity;
-        // 雲の厚みが薄い縁や谷間ほど内部の光が透けやすい表現
-        float scatter = (0.35 + 0.65 * (1.0 - ndotv));
-        baseCol += uGlowColor * flashFalloff * scatter * 1.35;
+        float flashFalloff = exp(-distToFlash * 0.13) * uFlashIntensity;
+        col += uGlowColor * flashFalloff * 0.85;
 
-        // 縁のアルファを少しだけ落として空気と馴染ませる
-        float alpha = smoothstep(0.05, 0.42, ndotv) * 0.96;
-        gl_FragColor = vec4(baseCol, alpha);
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
     });
 }
 
 // ==========================================
-//  中心に浮かぶ「積乱雲の観測塔（Cumulonimbus Sanctuary）」
+//  軽量かつ自然な「積乱雲の観測塔」ジオメトリ
 // ==========================================
+function buildSculptedCumulonimbusGeometry() {
+    // 72x64分割（見た目の滑らかさを保ちつつ頂点数を約1/3に軽量化）
+    const geo = new THREE.SphereGeometry(1, 72, 64);
+    const posAttr = geo.attributes.position;
+    const count = posAttr.count;
+    const creviceArray = new Float32Array(count);
+
+    const v = new THREE.Vector3();
+
+    for (let i = 0; i < count; i++) {
+        v.fromBufferAttribute(posAttr, i);
+        const ny = v.y;
+        const t = (ny + 1.0) * 0.5;
+
+        // かなとこ雲（Anvil Cloud）の王道シルエット
+        let radiusProfile = 1.0;
+        if (t < 0.14) {
+            radiusProfile = 4.8 + (t / 0.14) * 5.0;
+        } else if (t < 0.36) {
+            const localT = (t - 0.14) / 0.22;
+            radiusProfile = 9.8 - Math.sin(localT * Math.PI * 0.5) * 3.5;
+        } else if (t < 0.66) {
+            const localT = (t - 0.36) / 0.3;
+            radiusProfile = 6.3 - Math.sin(localT * Math.PI) * 1.1;
+        } else if (t < 0.88) {
+            const localT = (t - 0.66) / 0.22;
+            radiusProfile = 6.3 + Math.pow(localT, 0.78) * 9.5;
+        } else {
+            const localT = (t - 0.88) / 0.12;
+            radiusProfile = 15.8 * Math.cos(localT * Math.PI * 0.48);
+        }
+
+        let yPos = -12.0 + Math.pow(t, 0.92) * 33.5;
+        if (t < 0.08) {
+            yPos = -12.0 + (t / 0.08) * 0.7;
+        }
+
+        const horizLen = Math.hypot(v.x, v.z) || 1e-5;
+        const dirX = v.x / horizLen;
+        const dirZ = v.z / horizLen;
+
+        // 低周波の大きなうねり（お団子パーツ感をなくし、雄大な入道雲の塊に）
+        const macroScale = 0.15;
+        const macroCloud = smoothCloudFbm(
+            dirX * radiusProfile * macroScale + 2.4,
+            yPos * macroScale * 1.1 + 5.7,
+            dirZ * radiusProfile * macroScale + 1.3,
+        );
+
+        // ごく控えめな中周波の柔らかさ
+        const softDetail = smoothCloudFbm(
+            dirX * radiusProfile * 0.34 + 9.1,
+            yPos * 0.36 + 3.2,
+            dirZ * radiusProfile * 0.34 + 6.8,
+        );
+
+        const combined = macroCloud * 0.82 + softDetail * 0.18;
+        creviceArray[i] = combined;
+
+        const displacement = (combined - 0.48) * 3.4;
+        const finalR = Math.max(0.2, radiusProfile + displacement);
+
+        posAttr.setXYZ(
+            i,
+            dirX * finalR,
+            yPos + (combined - 0.5) * 1.2,
+            dirZ * finalR,
+        );
+    }
+
+    geo.setAttribute("aCrevice", new THREE.BufferAttribute(creviceArray, 1));
+    geo.computeVertexNormals();
+    return geo;
+}
+
 function createCumulonimbusTower() {
     towerGroup = new THREE.Group();
     scene.add(towerGroup);
 
-    towerCloudClusters = [];
     towerOrbitalRings = [];
     towerPileusVeils = [];
-    towerLightningLights = [];
 
-    const cumuloMat = createCumulonimbusShaderMaterial();
-    const sphereGeo = new THREE.SphereGeometry(1, 28, 24);
+    const cumuloGeo = buildSculptedCumulonimbusGeometry();
+    const cumuloMat = createSolidCumulonimbusMaterial();
+    const cumuloMesh = new THREE.Mesh(cumuloGeo, cumuloMat);
+    towerGroup.add(cumuloMesh);
 
-    // --------------------------------------------------
-    // 1. 積乱雲の階層別クラスター生成（かなとこ雲シルエット）
-    // --------------------------------------------------
-    // 各層（Y座標・広がり半径・親クラスター数・球の基本サイズ・縦扁平率）
-    const cloudTiers = [
-        // 雲底（平らで重厚なベース層）
-        { y: -11.5, ringR: 6.2, count: 9, puffR: 3.1, scaleY: 0.62 },
-        { y: -9.8, ringR: 8.4, count: 12, puffR: 3.4, scaleY: 0.68 },
-        { y: -7.5, ringR: 7.2, count: 10, puffR: 3.2, scaleY: 0.78 },
-        // 下部〜中腹の上昇気流カリフラワー塊
-        { y: -4.2, ringR: 5.8, count: 9, puffR: 3.0, scaleY: 0.88 },
-        { y: -0.5, ringR: 5.0, count: 8, puffR: 2.8, scaleY: 0.92 },
-        { y: 3.5, ringR: 4.4, count: 8, puffR: 2.6, scaleY: 0.95 },
-        // 中腹のくびれ（上昇気流のネック）
-        { y: 7.5, ringR: 3.6, count: 7, puffR: 2.4, scaleY: 0.95 },
-        { y: 11.2, ringR: 4.5, count: 8, puffR: 2.6, scaleY: 0.88 },
-        // 頂上「かなとこ雲（Anvil Cloud）」の劇的な水平拡大
-        { y: 14.8, ringR: 7.5, count: 11, puffR: 3.0, scaleY: 0.65 },
-        { y: 17.5, ringR: 11.2, count: 14, puffR: 3.3, scaleY: 0.52 },
-        { y: 19.4, ringR: 13.8, count: 16, puffR: 2.8, scaleY: 0.45 },
-        // 頂上中央のオーバーシューティング・トップ（突き抜ける白い雲頂）
-        { y: 21.2, ringR: 3.2, count: 6, puffR: 2.5, scaleY: 0.82 },
-        { y: 23.2, ringR: 1.2, count: 3, puffR: 2.1, scaleY: 0.88 },
-    ];
-
-    // 決定論的擬似乱数（毎回美しいシルエットを保つ）
-    let seed = 42;
-    const nextRand = () => {
-        seed = (seed * 1664525 + 1013904223) % 4294967296;
-        return seed / 4294967296;
-    };
-
-    for (let tIdx = 0; tIdx < cloudTiers.length; tIdx++) {
-        const tier = cloudTiers[tIdx];
-        for (let c = 0; c < tier.count; c++) {
-            const baseAngle =
-                (c / tier.count) * Math.PI * 2 +
-                tIdx * 0.47 +
-                (nextRand() - 0.5) * 0.35;
-            const rOffset = tier.ringR * (0.72 + nextRand() * 0.48);
-            const cx = Math.cos(baseAngle) * rOffset;
-            const cz = Math.sin(baseAngle) * rOffset;
-            const cy = tier.y + (nextRand() - 0.5) * 1.4;
-
-            // 親クラスターグループ（1つのモクモク塊）
-            const clusterGroup = new THREE.Group();
-            clusterGroup.position.set(cx, cy, cz);
-
-            // 親球（メインの塊）
-            const mainR = tier.puffR * (0.85 + nextRand() * 0.35);
-            const mainMesh = new THREE.Mesh(sphereGeo, cumuloMat);
-            mainMesh.scale.set(mainR, mainR * tier.scaleY, mainR);
-            clusterGroup.add(mainMesh);
-
-            // 子球・孫球を3〜4個くっつけて「カリフラワー状の凹凸」を作る
-            const subCount = 3 + Math.floor(nextRand() * 2);
-            for (let s = 0; s < subCount; s++) {
-                const subAngle =
-                    (s / subCount) * Math.PI * 2 + nextRand() * 1.2;
-                const subElev = (nextRand() - 0.3) * 0.8;
-                const subDist = mainR * (0.52 + nextRand() * 0.25);
-                const subR = mainR * (0.52 + nextRand() * 0.28);
-
-                const subMesh = new THREE.Mesh(sphereGeo, cumuloMat);
-                subMesh.position.set(
-                    Math.cos(subAngle) * subDist,
-                    subElev * mainR * tier.scaleY,
-                    Math.sin(subAngle) * subDist,
-                );
-                subMesh.scale.set(subR, subR * tier.scaleY, subR);
-                clusterGroup.add(subMesh);
-            }
-
-            towerGroup.add(clusterGroup);
-            towerCloudClusters.push({
-                mesh: clusterGroup,
-                basePos: new THREE.Vector3(cx, cy, cz),
-                phase: nextRand() * Math.PI * 2,
-                speed: 0.45 + nextRand() * 0.45,
-            });
-        }
-    }
-
-    // --------------------------------------------------
-    // 2. 頂上を覆う薄いベール「頭巾雲（パイルス雲 / Pileus）」
-    // --------------------------------------------------
+    // 頂上を覆う薄いベール「頭巾雲（パイルス雲）」
     const pileusMat = new THREE.ShaderMaterial({
         uniforms: {
             uTime: { value: 0 },
             uColor: { value: new THREE.Color(0xffffff) },
-            uTint: { value: new THREE.Color(0xffd6eb) },
+            uTint: { value: new THREE.Color(0xffd8ec) },
         },
         transparent: true,
         depthWrite: false,
@@ -599,7 +689,7 @@ function createCumulonimbusTower() {
         float wave = sin(vUv.x * 18.84 + uTime * 1.2) * 0.5 + 0.5;
         vec3 col = mix(uTint, uColor, wave * 0.65 + 0.35);
         float ndotv = clamp(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
-        float alpha = edgeFade * (0.28 + 0.35 * (1.0 - ndotv));
+        float alpha = edgeFade * (0.24 + 0.3 * (1.0 - ndotv));
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -607,15 +697,15 @@ function createCumulonimbusTower() {
     sharedMistUniforms.push(pileusMat.uniforms);
 
     const pileusConfigs = [
-        { topR: 6.5, botR: 15.5, h: 3.4, y: 21.8, speed: 0.12 },
-        { topR: 4.2, botR: 11.5, h: 2.6, y: 24.0, speed: -0.16 },
+        { topR: 7.5, botR: 18.2, h: 3.2, y: 21.8, speed: 0.12 },
+        { topR: 4.5, botR: 13.2, h: 2.5, y: 24.2, speed: -0.16 },
     ];
     for (const p of pileusConfigs) {
         const capGeo = new THREE.CylinderGeometry(
             p.topR,
             p.botR,
             p.h,
-            64,
+            48,
             1,
             true,
         );
@@ -625,91 +715,87 @@ function createCumulonimbusTower() {
         towerPileusVeils.push({ mesh: capMesh, speed: p.speed, baseY: p.y });
     }
 
-    // --------------------------------------------------
-    // 3. 積乱雲を貫く「垂直観測レーザー軸」＆「観測リング」
-    //    （自然の雲 × デジタル情報空間の対比ディテール）
-    // --------------------------------------------------
+    // 垂直観測レーザー軸
     const axisMat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.85,
     });
     const centralAxis = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.11, 0.11, 56, 16),
+        new THREE.CylinderGeometry(0.11, 0.11, 60, 12),
         axisMat,
     );
     centralAxis.position.y = 5.0;
     towerGroup.add(centralAxis);
 
-    // 上下の先端マーカー（光のダイヤ）
     const markerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const topDiamond = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.95, 0),
+        new THREE.OctahedronGeometry(1.05, 0),
         markerMat,
     );
-    topDiamond.position.y = 33.5;
+    topDiamond.position.y = 35.5;
     const botDiamond = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.95, 0),
+        new THREE.OctahedronGeometry(1.05, 0),
         markerMat,
     );
-    botDiamond.position.y = -23.5;
+    botDiamond.position.y = -25.5;
     towerGroup.add(topDiamond, botDiamond);
 
-    // かなとこ雲の周囲と中腹を取り巻く極細の観測軌道リング
+    // 観測軌道リング
     const ringSpecs = [
         {
-            radius: 17.5,
+            radius: 20.2,
             tube: 0.07,
             color: 0xffffff,
             rx: Math.PI / 2,
             ry: 0,
             speedY: 0.18,
             speedZ: 0,
-            yOffset: 18.2,
+            yOffset: 17.5,
         },
         {
-            radius: 14.5,
-            tube: 0.05,
+            radius: 15.2,
+            tube: 0.055,
             color: 0xf4a4c6,
             rx: Math.PI / 2.25,
             ry: 0.25,
             speedY: -0.14,
             speedZ: 0.08,
-            yOffset: 6.0,
+            yOffset: 5.5,
         },
         {
-            radius: 13.0,
-            tube: 0.05,
+            radius: 13.8,
+            tube: 0.055,
             color: 0xc9a6ff,
             rx: -Math.PI / 2.35,
             ry: -0.3,
             speedY: 0.12,
             speedZ: -0.07,
-            yOffset: 2.0,
+            yOffset: 1.5,
         },
         {
-            radius: 10.5,
-            tube: 0.06,
+            radius: 11.8,
+            tube: 0.065,
             color: 0xffffff,
             rx: Math.PI / 2,
             ry: 0,
             speedY: -0.22,
             speedZ: 0,
-            yOffset: -11.8,
+            yOffset: -12.2,
         },
     ];
     for (const spec of ringSpecs) {
         const ringMat = new THREE.MeshStandardMaterial({
             color: spec.color,
             emissive: spec.color,
-            emissiveIntensity: 0.5,
+            emissiveIntensity: 0.55,
             roughness: 0.2,
             metalness: 0.3,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.88,
         });
         const ringMesh = new THREE.Mesh(
-            new THREE.TorusGeometry(spec.radius, spec.tube, 16, 144),
+            new THREE.TorusGeometry(spec.radius, spec.tube, 12, 96),
             ringMat,
         );
         ringMesh.rotation.x = spec.rx;
@@ -724,40 +810,20 @@ function createCumulonimbusTower() {
         });
     }
 
-    // --------------------------------------------------
-    // 4. 雲のアーチに包まれた「夢の出発ポータル扉」
-    // --------------------------------------------------
+    // 夢の出発ポータル扉
     const roseGoldMat = new THREE.MeshStandardMaterial({
         color: 0xf4a4c6,
         emissive: 0xffb8d9,
-        emissiveIntensity: 0.5,
+        emissiveIntensity: 0.55,
         roughness: 0.2,
         metalness: 0.4,
     });
 
-    const gateZ = 7.6;
-    const gateY = -1.5;
-
-    // 扉の周囲を縁取る濃密な小雲アーチ（扉が雲の中から現れたように見せる）
-    const archPuffs = [
-        { x: -2.4, y: gateY - 1.5, z: gateZ - 0.3, r: 1.5 },
-        { x: 2.4, y: gateY - 1.5, z: gateZ - 0.3, r: 1.5 },
-        { x: -2.5, y: gateY + 0.8, z: gateZ - 0.4, r: 1.4 },
-        { x: 2.5, y: gateY + 0.8, z: gateZ - 0.4, r: 1.4 },
-        { x: -1.6, y: gateY + 2.8, z: gateZ - 0.3, r: 1.45 },
-        { x: 1.6, y: gateY + 2.8, z: gateZ - 0.3, r: 1.45 },
-        { x: 0.0, y: gateY + 3.2, z: gateZ - 0.4, r: 1.6 },
-        { x: 0.0, y: gateY - 2.9, z: gateZ - 0.2, r: 1.8 },
-    ];
-    for (const ap of archPuffs) {
-        const m = new THREE.Mesh(sphereGeo, cumuloMat);
-        m.position.set(ap.x, ap.y, ap.z);
-        m.scale.setScalar(ap.r);
-        towerGroup.add(m);
-    }
+    const gateZ = 7.2;
+    const gateY = -2.0;
 
     const gateFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(4.0, 5.2, 0.85),
+        new THREE.BoxGeometry(4.0, 5.2, 0.9),
         roseGoldMat,
     );
     gateFrame.position.set(0, gateY, gateZ);
@@ -767,10 +833,10 @@ function createCumulonimbusTower() {
         new THREE.PlaneGeometry(3.0, 4.4),
         new THREE.MeshBasicMaterial({ color: 0xffffff }),
     );
-    portalInner.position.set(0, gateY, gateZ + 0.45);
+    portalInner.position.set(0, gateY, gateZ + 0.48);
     towerGroup.add(portalInner);
 
-    doorLight = new THREE.PointLight(0xffb6d9, 0, 24);
+    doorLight = new THREE.PointLight(0xffb6d9, 0, 22);
     doorLight.position.set(0, gateY, gateZ + 1.8);
     towerGroup.add(doorLight);
 
@@ -783,16 +849,16 @@ function createCumulonimbusTower() {
     });
 
     leftDoor = new THREE.Mesh(doorGeo, doorMat);
-    leftDoor.position.set(-0.76, gateY, gateZ + 0.56);
+    leftDoor.position.set(-0.76, gateY, gateZ + 0.58);
     towerGroup.add(leftDoor);
 
     rightDoor = new THREE.Mesh(doorGeo, doorMat);
-    rightDoor.position.set(0.76, gateY, gateZ + 0.56);
+    rightDoor.position.set(0.76, gateY, gateZ + 0.58);
     towerGroup.add(rightDoor);
 }
 
 function createConnectionLinesObject() {
-    const maxPairs = 300;
+    const maxPairs = 240;
     const positions = new Float32Array(maxPairs * 2 * 3);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -843,7 +909,7 @@ function createFallbackCloudMesh() {
     ];
     for (const p of puffs) {
         const mesh = new THREE.Mesh(
-            new THREE.SphereGeometry(p.r, 24, 24),
+            new THREE.SphereGeometry(p.r, 18, 18),
             mat.clone(),
         );
         mesh.position.set(p.x, p.y, p.z);
@@ -1039,7 +1105,7 @@ function createColoredCloudInstance(
 
     if (!hasEyeInModel) {
         const eyeGroup = new THREE.Group();
-        const eyeGeo = new THREE.CapsuleGeometry(0.12, 0.46, 8, 16);
+        const eyeGeo = new THREE.CapsuleGeometry(0.12, 0.46, 6, 12);
         const leftEye = new THREE.Mesh(eyeGeo, pureWhiteEyeMat);
         const rightEye = new THREE.Mesh(eyeGeo, pureWhiteEyeMat);
 
@@ -1055,7 +1121,7 @@ function createColoredCloudInstance(
     }
 
     if (isMine) {
-        const ringGeo = new THREE.RingGeometry(2.35, 2.8, 48);
+        const ringGeo = new THREE.RingGeometry(2.35, 2.8, 36);
         const ringMat = new THREE.MeshBasicMaterial({
             color: 0xffffff,
             side: THREE.DoubleSide,
@@ -1085,18 +1151,18 @@ function createColoredCloudInstance(
 
 function createSoftGlowSprite(threeColor) {
     const canvas = document.createElement("canvas");
-    canvas.width = 64;
-    canvas.height = 64;
+    canvas.width = 48;
+    canvas.height = 48;
     const ctx = canvas.getContext("2d");
     const r = Math.round(threeColor.r * 255);
     const g = Math.round(threeColor.g * 255);
     const b = Math.round(threeColor.b * 255);
-    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    const grad = ctx.createRadialGradient(24, 24, 2, 24, 24, 22);
     grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.4)`);
     grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.14)`);
     grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillRect(0, 0, 48, 48);
 
     const texture = new THREE.CanvasTexture(canvas);
     return new THREE.Sprite(
@@ -1110,31 +1176,31 @@ function createSoftGlowSprite(threeColor) {
 
 function createChatBubbleSprite(symbol) {
     const canvas = document.createElement("canvas");
-    canvas.width = 96;
-    canvas.height = 96;
+    canvas.width = 80;
+    canvas.height = 80;
     const ctx = canvas.getContext("2d");
 
     ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
     ctx.beginPath();
-    ctx.arc(48, 44, 30, 0, Math.PI * 2);
+    ctx.arc(40, 36, 25, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = "rgba(235, 130, 175, 0.85)";
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3.5;
     ctx.stroke();
 
     ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
     ctx.beginPath();
-    ctx.moveTo(42, 72);
-    ctx.lineTo(48, 82);
-    ctx.lineTo(54, 72);
+    ctx.moveTo(35, 60);
+    ctx.lineTo(40, 68);
+    ctx.lineTo(45, 60);
     ctx.fill();
 
     ctx.fillStyle = "#d96b98";
-    ctx.font = "bold 34px sans-serif";
+    ctx.font = "bold 28px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(symbol, 48, 45);
+    ctx.fillText(symbol, 40, 37);
 
     const texture = new THREE.CanvasTexture(canvas);
     return new THREE.Sprite(
@@ -1148,11 +1214,11 @@ function createChatBubbleSprite(symbol) {
 
 function initDreamClusters() {
     dreamClusters = [];
-    const clusterCount = 18;
+    const clusterCount = 14;
     for (let i = 0; i < clusterCount; i++) {
         const angle = i * 2.39996 + (Math.random() - 0.5) * 0.3;
         const t = (i + 0.5) / clusterCount;
-        const dist = 28 + Math.sqrt(t) * (WORLD_MAX_RADIUS - 34);
+        const dist = 30 + Math.sqrt(t) * (WORLD_MAX_RADIUS - 36);
         const elevation = (Math.random() - 0.42) * 26.0;
         dreamClusters.push({
             x: Math.cos(angle) * dist,
@@ -1175,7 +1241,8 @@ function spawnInitialClouds() {
         [0x94e5c4, 0x8cc8ff, 0xf3e8ff],
         [0xffa6d6, 0xb5b8ff, 0xffe8c2],
     ];
-    const initialCount = 48;
+    // 軽快に動く34体に最適化
+    const initialCount = 34;
 
     for (let i = 0; i < initialCount; i++) {
         const pal = samplePalettes[i % samplePalettes.length];
@@ -1269,7 +1336,7 @@ function spawnCloudFromTowerDoor(
         isMine,
         palette,
     );
-    wrapper.position.set(0, -1.5, 7.6);
+    wrapper.position.set(0, -2.0, 7.2);
     wrapper.scale.setScalar(0.18);
     scene.add(wrapper);
 
@@ -1277,8 +1344,8 @@ function spawnCloudFromTowerDoor(
         ? 0
         : Math.floor(Math.random() * dreamClusters.length);
     const spreadAngle = (Math.random() - 0.5) * Math.PI * 0.85;
-    const targetDist = 24 + Math.random() * 18;
-    const targetHeight = -1.5 + (Math.random() - 0.35) * 10.0;
+    const targetDist = 25 + Math.random() * 18;
+    const targetHeight = -2.0 + (Math.random() - 0.35) * 10.0;
 
     const targetPos = new THREE.Vector3(
         Math.sin(spreadAngle) * targetDist,
@@ -1384,47 +1451,32 @@ function animate() {
         sharedMistUniforms[i].uTime.value += delta;
     }
 
-    // 積乱雲シェーダーのうねり＆内部からの遠雷インナーグロー更新
     if (cumulonimbusUniforms) {
-        cumulonimbusUniforms.uTime.value = elapsed;
-
-        // 約5.5秒周期で雲の深部がふわっと内側から発光する遠雷パルス
         const cycle = (elapsed * 0.55) % 3.2;
         let flash = 0.0;
         if (cycle < 0.45) {
-            flash = Math.sin((cycle / 0.45) * Math.PI) * 0.95;
+            flash = Math.sin((cycle / 0.45) * Math.PI) * 0.9;
         } else if (cycle > 0.65 && cycle < 0.95) {
-            flash = Math.sin(((cycle - 0.65) / 0.3) * Math.PI) * 0.55;
+            flash = Math.sin(((cycle - 0.65) / 0.3) * Math.PI) * 0.5;
         }
         cumulonimbusUniforms.uFlashIntensity.value = flash;
 
-        // 発光中心が雲の内部をゆっくり移動
         cumulonimbusUniforms.uFlashCenter.value.set(
-            Math.sin(elapsed * 0.7) * 3.5,
-            4.0 + Math.cos(elapsed * 0.5) * 9.0,
-            Math.cos(elapsed * 0.6) * 3.5,
+            Math.sin(elapsed * 0.7) * 4.5,
+            4.5 + Math.cos(elapsed * 0.5) * 9.5,
+            Math.cos(elapsed * 0.6) * 4.5,
         );
     }
 
-    // 天球グリッドドームのゆるやかな自転
-    if (innerGridSphere) {
-        innerGridSphere.rotation.y = elapsed * 0.018;
+    if (innerGridLines) {
+        innerGridLines.rotation.y = elapsed * 0.015;
     }
-    if (outerGridSphere) {
-        outerGridSphere.rotation.y = -elapsed * 0.012;
+    if (outerGridLines) {
+        outerGridLines.rotation.y = -elapsed * 0.01;
     }
 
-    // 積乱雲タワー全体の無重力浮遊＆クラスターのゆっくりした対流モクモク運動
     if (towerGroup) {
-        towerGroup.position.y = Math.sin(elapsed * 0.75) * 0.8;
-    }
-
-    for (let i = 0; i < towerCloudClusters.length; i++) {
-        const c = towerCloudClusters[i];
-        const breath = 1.0 + Math.sin(elapsed * c.speed + c.phase) * 0.04;
-        c.mesh.scale.setScalar(breath);
-        c.mesh.position.y =
-            c.basePos.y + Math.sin(elapsed * 0.85 + c.phase) * 0.16;
+        towerGroup.position.y = Math.sin(elapsed * 0.75) * 0.85;
     }
 
     for (let i = 0; i < towerPileusVeils.length; i++) {
@@ -1464,9 +1516,9 @@ function animate() {
         controls.update();
     } else {
         camera.position.set(
-            Math.sin(elapsed * 0.18) * 4.8,
-            7.5 + Math.cos(elapsed * 0.24) * 1.5,
-            46.0,
+            Math.sin(elapsed * 0.18) * 5.2,
+            7.5 + Math.cos(elapsed * 0.24) * 1.6,
+            52.0,
         );
         camera.lookAt(0, 4.5, 0);
     }
@@ -1478,8 +1530,9 @@ function updateCloudAvatars(delta, elapsed) {
     const linePositions =
         connectionLinesMesh.geometry.attributes.position.array;
     let lineVertexCount = 0;
+    const len = cloudAvatars.length;
 
-    for (let i = 0; i < cloudAvatars.length; i++) {
+    for (let i = 0; i < len; i++) {
         const a = cloudAvatars[i];
 
         if (a.state === "EMERGING") {
@@ -1487,7 +1540,7 @@ function updateCloudAvatars(delta, elapsed) {
             const t = Math.min(a.emergeProgress, 1);
             const ease = 1 - Math.pow(1 - t, 3);
 
-            const startPos = new THREE.Vector3(0, -1.5, 7.6);
+            const startPos = new THREE.Vector3(0, -2.0, 7.2);
             a.mesh.position.lerpVectors(startPos, a.targetPos, ease);
             a.mesh.position.y += Math.sin(t * Math.PI) * 2.2;
 
@@ -1530,7 +1583,7 @@ function updateCloudAvatars(delta, elapsed) {
             );
             a.bubbleSprite.scale.set(bScale, bScale, 1);
 
-            if (lineVertexCount < 580) {
+            if (lineVertexCount < 460) {
                 linePositions[lineVertexCount * 3] = a.mesh.position.x;
                 linePositions[lineVertexCount * 3 + 1] = a.mesh.position.y;
                 linePositions[lineVertexCount * 3 + 2] = a.mesh.position.z;
@@ -1559,60 +1612,67 @@ function updateCloudAvatars(delta, elapsed) {
 
         const dxCluster = myCluster.x - a.mesh.position.x;
         const dzCluster = myCluster.z - a.mesh.position.z;
-        const distCluster = Math.hypot(dxCluster, dzCluster) || 1;
-        if (distCluster > 7.5) {
-            a.vx += (dxCluster / distCluster) * 0.0042;
-            a.vz += (dzCluster / distCluster) * 0.0042;
+        const distClusterSq = dxCluster * dxCluster + dzCluster * dzCluster;
+        if (distClusterSq > 56.25) {
+            const invDist = 1 / Math.sqrt(distClusterSq);
+            a.vx += dxCluster * invDist * 0.0042;
+            a.vz += dzCluster * invDist * 0.0042;
         }
 
         a.baseY = THREE.MathUtils.lerp(a.baseY, myCluster.y, 0.01);
 
-        const distTower = Math.hypot(a.mesh.position.x, a.mesh.position.z) || 1;
-        if (distTower < 20.0) {
-            a.vx += (a.mesh.position.x / distTower) * 0.009;
-            a.vz += (a.mesh.position.z / distTower) * 0.009;
-        } else if (distTower > WORLD_MAX_RADIUS) {
-            a.vx -= (a.mesh.position.x / distTower) * 0.012;
-            a.vz -= (a.mesh.position.z / distTower) * 0.012;
+        const distTowerSq =
+            a.mesh.position.x * a.mesh.position.x +
+            a.mesh.position.z * a.mesh.position.z;
+        if (distTowerSq < 484) {
+            const invT = 1 / (Math.sqrt(distTowerSq) || 1);
+            a.vx += a.mesh.position.x * invT * 0.009;
+            a.vz += a.mesh.position.z * invT * 0.009;
+        } else if (distTowerSq > WORLD_MAX_RADIUS * WORLD_MAX_RADIUS) {
+            const invT = 1 / Math.sqrt(distTowerSq);
+            a.vx -= a.mesh.position.x * invT * 0.012;
+            a.vz -= a.mesh.position.z * invT * 0.012;
         }
 
-        for (let j = i + 1; j < cloudAvatars.length; j++) {
+        for (let j = i + 1; j < len; j++) {
             const b = cloudAvatars[j];
             if (b.state !== "FLOATING") continue;
 
             const dx = b.mesh.position.x - a.mesh.position.x;
             const dy = b.mesh.position.y - a.mesh.position.y;
             const dz = b.mesh.position.z - a.mesh.position.z;
-            const d = Math.hypot(dx, dy, dz) || 1;
+            const dSq = dx * dx + dy * dy + dz * dz;
 
-            if (d < 6.5) {
-                const push = (6.5 - d) * 0.0028;
-                a.vx -= (dx / d) * push;
-                a.vz -= (dz / d) * push;
-                b.vx += (dx / d) * push;
-                b.vz += (dz / d) * push;
-            }
+            if (dSq < 90.25 && dSq > 0.0001) {
+                const d = Math.sqrt(dSq);
+                if (d < 6.5) {
+                    const push = ((6.5 - d) * 0.0028) / d;
+                    a.vx -= dx * push;
+                    a.vz -= dz * push;
+                    b.vx += dx * push;
+                    b.vz += dz * push;
+                }
 
-            const involvesMine = a.isMine || b.isMine;
-            const chatChance = involvesMine ? 0.045 : 0.008;
+                const involvesMine = a.isMine || b.isMine;
+                const chatChance = involvesMine ? 0.045 : 0.008;
 
-            if (
-                d < 9.5 &&
-                a.chatTimer <= 0 &&
-                b.chatTimer <= 0 &&
-                Math.random() < chatChance
-            ) {
-                const chatDuration = 3.0 + Math.random() * 2.5;
-                a.chatTimer = chatDuration;
-                b.chatTimer = chatDuration;
-                a.chatPartner = b;
-                b.chatPartner = a;
+                if (
+                    a.chatTimer <= 0 &&
+                    b.chatTimer <= 0 &&
+                    Math.random() < chatChance
+                ) {
+                    const chatDuration = 3.0 + Math.random() * 2.5;
+                    a.chatTimer = chatDuration;
+                    b.chatTimer = chatDuration;
+                    a.chatPartner = b;
+                    b.chatPartner = a;
 
-                if (isExploreMode) {
-                    if (a.isMine && b.dreamMeta) {
-                        addToPocket(b.dreamMeta, false, true);
-                    } else if (b.isMine && a.dreamMeta) {
-                        addToPocket(a.dreamMeta, false, true);
+                    if (isExploreMode) {
+                        if (a.isMine && b.dreamMeta) {
+                            addToPocket(b.dreamMeta, false, true);
+                        } else if (b.isMine && a.dreamMeta) {
+                            addToPocket(a.dreamMeta, false, true);
+                        }
                     }
                 }
             }
@@ -1625,7 +1685,7 @@ function updateCloudAvatars(delta, elapsed) {
         a.mesh.position.y =
             a.baseY + Math.sin(elapsed * 1.8 + a.bobOffset) * 0.35;
 
-        if (Math.hypot(a.vx, a.vz) > 0.002) {
+        if (a.vx * a.vx + a.vz * a.vz > 0.000004) {
             const targetRotY = Math.atan2(a.vx, a.vz);
             a.mesh.rotation.y = THREE.MathUtils.lerp(
                 a.mesh.rotation.y,
