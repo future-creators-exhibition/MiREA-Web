@@ -40,12 +40,16 @@ const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
 
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
-const CLOUD_BASE_SIZE = 5.0; // 雲のサイズを5.0まで拡大
+const CLOUD_BASE_SIZE = 5.0;
 const WORLD_MAX_RADIUS = 165;
 
 let scene, camera, renderer, controls;
 let skyUniforms;
+let gridDomeGroup, innerGridSphere, outerGridSphere;
 let towerGroup, leftDoor, rightDoor, doorLight;
+let towerCloudPuffs = [];
+let towerOrbitalRings = [];
+let towerCoreSpindle = null;
 let doorOpenProgress = 0;
 let doorKeepOpenTimer = 0;
 
@@ -69,13 +73,13 @@ async function init() {
     const container = document.getElementById("canvas-container");
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xfff0f7, 0.0042);
+    scene.fog = new THREE.FogExp2(0xfff2f8, 0.0028);
 
     camera = new THREE.PerspectiveCamera(
         55,
         window.innerWidth / window.innerHeight,
         0.1,
-        600,
+        800,
     );
 
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -89,15 +93,16 @@ async function init() {
     controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
-    controls.screenSpacePanning = false;
-    controls.panSpeed = 1.6;
+    controls.screenSpacePanning = true;
+    controls.panSpeed = 1.5;
     controls.zoomSpeed = 1.25;
     controls.rotateSpeed = 0.75;
-    controls.maxPolarAngle = Math.PI * 0.46;
-    controls.minPolarAngle = 0.25;
-    controls.minDistance = 12;
-    controls.maxDistance = 190;
-    controls.target.set(0, 6.0, 0);
+    // 地面がない無重力空間なので上下も広く見渡せるように設定
+    controls.maxPolarAngle = Math.PI * 0.85;
+    controls.minPolarAngle = Math.PI * 0.15;
+    controls.minDistance = 16;
+    controls.maxDistance = 195;
+    controls.target.set(0, 2.0, 0);
 
     controls.touches = {
         ONE: THREE.TOUCH.PAN,
@@ -112,7 +117,7 @@ async function init() {
     if (isExploreMode) {
         appEl.classList.remove("is-monitor-mode");
         controls.enabled = true;
-        camera.position.set(22, 18, 42);
+        camera.position.set(24, 14, 46);
         setupExploreUI();
         startAutoCollectWander();
     } else {
@@ -122,8 +127,8 @@ async function init() {
 
     setupLights();
     createAnimatedDreamSky();
-    createOzGridGround();
-    createDreamTower();
+    createCelestialGridDome();
+    createFloatingCloudTower();
     createConnectionLinesObject();
 
     await loadCloudModel();
@@ -203,28 +208,31 @@ function buildFallbackPalette(baseHex) {
 }
 
 function setupLights() {
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xffd6e8, 1.45);
-    hemiLight.position.set(0, 60, 0);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xe8d6ff, 1.5);
+    hemiLight.position.set(0, 80, 0);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff5fa, 1.15);
-    dirLight.position.set(30, 55, 35);
+    const dirLight = new THREE.DirectionalLight(0xfff5fa, 1.2);
+    dirLight.position.set(35, 60, 40);
     scene.add(dirLight);
 
-    const subLight = new THREE.DirectionalLight(0xe2d4ff, 0.75);
-    subLight.position.set(-35, 25, -30);
+    const subLight = new THREE.DirectionalLight(0xd8c8ff, 0.85);
+    subLight.position.set(-40, -30, -35);
     scene.add(subLight);
 }
 
+// ==========================================
+//  背景のパステル天球グラデーション
+// ==========================================
 function createAnimatedDreamSky() {
     skyUniforms = {
         uTime: { value: 0 },
         uColorTop: { value: new THREE.Color(0xe6d6ff) },
-        uColorMid: { value: new THREE.Color(0xffd2e6) },
-        uColorBottom: { value: new THREE.Color(0xfff7fb) },
+        uColorMid: { value: new THREE.Color(0xffd6e8) },
+        uColorBottom: { value: new THREE.Color(0xf7f2ff) },
     };
 
-    const skyGeo = new THREE.SphereGeometry(340, 32, 32);
+    const skyGeo = new THREE.SphereGeometry(380, 36, 36);
     const skyMat = new THREE.ShaderMaterial({
         uniforms: skyUniforms,
         side: THREE.BackSide,
@@ -246,13 +254,13 @@ function createAnimatedDreamSky() {
 
       void main() {
         vec3 dir = normalize(vWorldPosition);
-        float h = clamp(dir.y * 0.85 + 0.15, 0.0, 1.0);
-        float wave1 = sin(dir.x * 3.5 + uTime * 0.35) * cos(dir.z * 3.5 - uTime * 0.25);
-        float wave2 = sin((dir.x + dir.z) * 5.0 - uTime * 0.4) * 0.5;
-        float swirl = (wave1 + wave2) * 0.14;
+        float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+        float wave1 = sin(dir.x * 3.2 + uTime * 0.3) * cos(dir.z * 3.2 - uTime * 0.22);
+        float wave2 = sin((dir.x + dir.z) * 4.5 - uTime * 0.35) * 0.5;
+        float swirl = (wave1 + wave2) * 0.12;
         float mixFactor = clamp(h + swirl, 0.0, 1.0);
-        vec3 col = mix(uColorBottom, uColorMid, smoothstep(0.0, 0.52, mixFactor));
-        col = mix(col, uColorTop, smoothstep(0.45, 1.0, mixFactor));
+        vec3 col = mix(uColorBottom, uColorMid, smoothstep(0.0, 0.5, mixFactor));
+        col = mix(col, uColorTop, smoothstep(0.48, 1.0, mixFactor));
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -261,138 +269,379 @@ function createAnimatedDreamSky() {
     scene.add(new THREE.Mesh(skyGeo, skyMat));
 }
 
-function createOzGridGround() {
-    const planeGeo = new THREE.CircleGeometry(340, 64);
-    const planeMat = new THREE.MeshStandardMaterial({
-        color: 0xfff8fc,
-        roughness: 0.4,
-        metalness: 0.05,
+// ==========================================
+//  地面なし・360度グリッドドーム（天球座標空間）
+// ==========================================
+function createCelestialGridDome() {
+    gridDomeGroup = new THREE.Group();
+    scene.add(gridDomeGroup);
+
+    // 1. 内側メイン天球グリッド（淡いローズピンクの経線・緯線）
+    const innerGeo = new THREE.SphereGeometry(240, 48, 32);
+    const innerWire = new THREE.WireframeGeometry(innerGeo);
+    const innerMat = new THREE.LineBasicMaterial({
+        color: 0xe89ec0,
+        transparent: true,
+        opacity: 0.26,
     });
-    const plane = new THREE.Mesh(planeGeo, planeMat);
-    plane.rotation.x = -Math.PI / 2;
-    plane.position.y = -0.02;
-    scene.add(plane);
+    innerGridSphere = new THREE.LineSegments(innerWire, innerMat);
+    gridDomeGroup.add(innerGridSphere);
 
-    const gridMain = new THREE.GridHelper(380, 80, 0xe89ec0, 0xf2c8dc);
-    gridMain.material.transparent = true;
-    gridMain.material.opacity = 0.55;
-    scene.add(gridMain);
+    // 2. 外側サブ天球グリッド（淡いラベンダーの大きな座標網）
+    const outerGeo = new THREE.SphereGeometry(295, 24, 16);
+    const outerWire = new THREE.WireframeGeometry(outerGeo);
+    const outerMat = new THREE.LineBasicMaterial({
+        color: 0xc2a8f0,
+        transparent: true,
+        opacity: 0.22,
+    });
+    outerGridSphere = new THREE.LineSegments(outerWire, outerMat);
+    outerGridSphere.rotation.z = 0.28;
+    gridDomeGroup.add(outerGridSphere);
 
-    const ringRadii = [16, 36, 62, 94, 130, 168];
-    ringRadii.forEach((radius, idx) => {
+    // 3. 赤道＆斜め観測軌道バンド（空間の水平感覚と奥行きを強調）
+    const bandConfigs = [
+        { radius: 225, color: 0xe58eb5, opacity: 0.38, rx: Math.PI / 2, rz: 0 },
+        {
+            radius: 225,
+            color: 0xb99ef0,
+            opacity: 0.28,
+            rx: Math.PI / 2.4,
+            rz: 0.35,
+        },
+        {
+            radius: 225,
+            color: 0xf4a4c6,
+            opacity: 0.24,
+            rx: Math.PI / 1.7,
+            rz: -0.35,
+        },
+    ];
+    for (const b of bandConfigs) {
         const ringGeo = new THREE.RingGeometry(
-            radius - 0.18,
-            radius + 0.18,
-            112,
+            b.radius - 0.35,
+            b.radius + 0.35,
+            144,
         );
         const ringMat = new THREE.MeshBasicMaterial({
-            color: idx % 2 === 0 ? 0xe58eb5 : 0xc6aef0,
+            color: b.color,
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.42,
+            opacity: b.opacity,
         });
         const ring = new THREE.Mesh(ringGeo, ringMat);
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.01;
-        scene.add(ring);
+        ring.rotation.x = b.rx;
+        ring.rotation.z = b.rz;
+        gridDomeGroup.add(ring);
+    }
+
+    // 4. 天頂（真上）と天底（真下）の極座標リング（無重力浮遊感の基準点）
+    const polarYPositions = [215, -215];
+    for (const py of polarYPositions) {
+        [18, 36, 58].forEach((r, idx) => {
+            const pGeo = new THREE.RingGeometry(r - 0.25, r + 0.25, 96);
+            const pMat = new THREE.MeshBasicMaterial({
+                color: idx === 0 ? 0xffffff : 0xe58eb5,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.42 - idx * 0.1,
+            });
+            const pRing = new THREE.Mesh(pGeo, pMat);
+            pRing.rotation.x = Math.PI / 2;
+            pRing.position.y = py;
+            gridDomeGroup.add(pRing);
+        });
+    }
+
+    // 5. ドーム内壁に浮かぶ極小の座標光点（星屑のようなデータノード）
+    const nodeCount = 260;
+    const nodePositions = new Float32Array(nodeCount * 3);
+    for (let i = 0; i < nodeCount; i++) {
+        const u = Math.random();
+        const v = Math.random();
+        const theta = u * 2.0 * Math.PI;
+        const phi = Math.acos(2.0 * v - 1.0);
+        const r = 238;
+        nodePositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        nodePositions[i * 3 + 1] = r * Math.cos(phi);
+        nodePositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const nodeGeo = new THREE.BufferGeometry();
+    nodeGeo.setAttribute(
+        "position",
+        new THREE.BufferAttribute(nodePositions, 3),
+    );
+    const nodeMat = new THREE.PointsMaterial({
+        color: 0xffffff,
+        size: 1.8,
+        transparent: true,
+        opacity: 0.75,
     });
+    gridDomeGroup.add(new THREE.Points(nodeGeo, nodeMat));
 }
 
-function createDreamTower() {
+// ==========================================
+//  中心に浮かぶ「雲の観測塔（Floating Cloud Sanctuary）」
+// ==========================================
+function createFloatingCloudTower() {
     towerGroup = new THREE.Group();
     scene.add(towerGroup);
 
-    const whiteMarbleMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.25,
-        metalness: 0.1,
+    towerCloudPuffs = [];
+    towerOrbitalRings = [];
+
+    // 1. 塔の芯：上下対称に尖る光の紡錘コア（無重力シンボルの核）
+    const coreMat = new THREE.ShaderMaterial({
+        uniforms: {
+            uTime: { value: 0 },
+            uColorTop: { value: new THREE.Color(0xffffff) },
+            uColorMid: { value: new THREE.Color(0xff9ec8) },
+            uColorBottom: { value: new THREE.Color(0xc9a6ff) },
+        },
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `
+      varying vec3 vLocalPos;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vLocalPos = position;
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - worldPos.xyz);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+        fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uColorTop;
+      uniform vec3 uColorMid;
+      uniform vec3 uColorBottom;
+      varying vec3 vLocalPos;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        float h = clamp((vLocalPos.y + 18.0) / 38.0, 0.0, 1.0);
+        float pulse = sin(vLocalPos.y * 0.45 - uTime * 2.2) * 0.12;
+        vec3 col = mix(uColorBottom, uColorMid, smoothstep(0.0, 0.5, h + pulse));
+        col = mix(col, uColorTop, smoothstep(0.45, 1.0, h + pulse));
+
+        float ndotv = clamp(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
+        float glow = pow(ndotv, 1.4);
+        gl_FragColor = vec4(col, glow * 0.88);
+      }
+    `,
     });
+    sharedMistUniforms.push(coreMat.uniforms);
 
-    const roseGoldMat = new THREE.MeshStandardMaterial({
-        color: 0xf4a4c6,
-        emissive: 0xf4a4c6,
-        emissiveIntensity: 0.25,
-        roughness: 0.2,
-        metalness: 0.5,
-    });
-
-    const base1 = new THREE.Mesh(
-        new THREE.CylinderGeometry(7.2, 8.2, 0.6, 32),
-        whiteMarbleMat,
+    // 上部と下部の紡錘クリスタルコア
+    const upperSpindle = new THREE.Mesh(
+        new THREE.ConeGeometry(3.4, 24, 32, 1, true),
+        coreMat,
     );
-    base1.position.y = 0.3;
-    towerGroup.add(base1);
+    upperSpindle.position.y = 10.5;
 
-    const base2 = new THREE.Mesh(
-        new THREE.CylinderGeometry(5.6, 6.2, 0.6, 32),
-        roseGoldMat,
+    const lowerSpindle = new THREE.Mesh(
+        new THREE.ConeGeometry(3.4, 15, 32, 1, true),
+        coreMat,
     );
-    base2.position.y = 0.9;
-    towerGroup.add(base2);
+    lowerSpindle.rotation.x = Math.PI;
+    lowerSpindle.position.y = -9.0;
 
-    const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(3.2, 4.6, 18, 24),
-        whiteMarbleMat,
+    towerCoreSpindle = new THREE.Group();
+    towerCoreSpindle.add(upperSpindle, lowerSpindle);
+    towerGroup.add(towerCoreSpindle);
+
+    // 2. 雲の積層ボディ（すりガラス膜＋内部3色モヤ発光で構築された螺旋雲タワー）
+    const cloudMatOuter = createOuterFrostedMembraneMaterial(
+        new THREE.Color(0xffb6d9),
+        true,
     );
-    pillar.position.y = 10.2;
-    towerGroup.add(pillar);
+    const cloudMatInner = createInnerMistBlobMaterial([
+        0xff96c5, 0xc9a6ff, 0xfff0c2,
+    ]);
 
-    for (let i = 0; i < 3; i++) {
-        const torus = new THREE.Mesh(
-            new THREE.TorusGeometry(4.2 - i * 0.5, 0.12, 16, 64),
-            roseGoldMat,
-        );
-        torus.rotation.x = Math.PI / 2;
-        torus.position.y = 15 + i * 2.2;
-        towerGroup.add(torus);
+    const puffGeo = new THREE.SphereGeometry(1, 24, 24);
+    const totalPuffs = 88;
+
+    for (let i = 0; i < totalPuffs; i++) {
+        const t = i / (totalPuffs - 1); // 0(下端) -> 1(頂上)
+        // 上下両端が細くすぼみ、中腹〜下部にボリュームがある優雅な雲のシルエット
+        const y = -13.5 + t * 33.5;
+        const envelope = Math.sin(Math.pow(t, 0.82) * Math.PI);
+        const spiralAngle = t * Math.PI * 7.5 + (i % 3) * ((Math.PI * 2) / 3);
+        const radialDist = 1.2 + envelope * 4.6 + (Math.random() - 0.5) * 0.9;
+        const puffRadius = 1.25 + envelope * 2.35 + Math.random() * 0.65;
+
+        const px = Math.cos(spiralAngle) * radialDist;
+        const pz = Math.sin(spiralAngle) * radialDist;
+
+        const puffWrapper = new THREE.Group();
+        puffWrapper.position.set(px, y, pz);
+
+        // 内側の発光モヤ球
+        const innerSphere = new THREE.Mesh(puffGeo, cloudMatInner);
+        innerSphere.scale.setScalar(puffRadius * 0.78);
+        innerSphere.renderOrder = 1;
+
+        // 外側のすりガラス雲膜
+        const outerSphere = new THREE.Mesh(puffGeo, cloudMatOuter);
+        outerSphere.scale.setScalar(puffRadius);
+        outerSphere.renderOrder = 2;
+
+        puffWrapper.add(innerSphere, outerSphere);
+        towerGroup.add(puffWrapper);
+
+        towerCloudPuffs.push({
+            mesh: puffWrapper,
+            basePos: new THREE.Vector3(px, y, pz),
+            baseScale: 1.0,
+            phase: Math.random() * Math.PI * 2,
+            speed: 0.8 + Math.random() * 0.7,
+        });
     }
 
-    const spire = new THREE.Mesh(
-        new THREE.OctahedronGeometry(2.2, 0),
-        new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            emissive: 0xffb8d9,
-            emissiveIntensity: 0.7,
-            roughness: 0.1,
-        }),
-    );
-    spire.position.y = 22.5;
-    spire.name = "towerSpire";
-    towerGroup.add(spire);
+    // 頂上の王冠となる純白の親雲クラスター（マザークラウド）
+    const crownOffsets = [
+        { x: 0, y: 21.2, z: 0, r: 2.3 },
+        { x: -1.4, y: 20.5, z: 0.6, r: 1.65 },
+        { x: 1.4, y: 20.5, z: -0.5, r: 1.65 },
+        { x: 0.3, y: 20.4, z: -1.3, r: 1.55 },
+        { x: -0.4, y: 20.4, z: 1.3, r: 1.55 },
+    ];
+    for (const c of crownOffsets) {
+        const crownGroup = new THREE.Group();
+        crownGroup.position.set(c.x, c.y, c.z);
+        const inner = new THREE.Mesh(puffGeo, cloudMatInner);
+        inner.scale.setScalar(c.r * 0.82);
+        const outer = new THREE.Mesh(puffGeo, cloudMatOuter);
+        outer.scale.setScalar(c.r);
+        crownGroup.add(inner, outer);
+        towerGroup.add(crownGroup);
+    }
 
-    const gateZ = 4.3;
+    // 3. 雲の塔を取り巻く多軸の観測リング（天球儀フレーム＆浮遊オービット）
+    const ringSpecs = [
+        {
+            radius: 8.8,
+            tube: 0.08,
+            color: 0xffffff,
+            rx: Math.PI / 2.2,
+            ry: 0.2,
+            speedY: 0.25,
+            speedZ: 0.1,
+        },
+        {
+            radius: 10.6,
+            tube: 0.06,
+            color: 0xf4a4c6,
+            rx: Math.PI / 3.1,
+            ry: -0.4,
+            speedY: -0.18,
+            speedZ: 0.14,
+        },
+        {
+            radius: 12.4,
+            tube: 0.05,
+            color: 0xc9a6ff,
+            rx: -Math.PI / 2.7,
+            ry: 0.5,
+            speedY: 0.15,
+            speedZ: -0.12,
+        },
+        {
+            radius: 6.2,
+            tube: 0.07,
+            color: 0xffffff,
+            rx: Math.PI / 2,
+            ry: 0,
+            speedY: 0.35,
+            speedZ: 0,
+            yOffset: 17.5,
+        },
+        {
+            radius: 5.4,
+            tube: 0.06,
+            color: 0xf4a4c6,
+            rx: Math.PI / 2,
+            ry: 0,
+            speedY: -0.3,
+            speedZ: 0,
+            yOffset: -11.5,
+        },
+    ];
+
+    for (const spec of ringSpecs) {
+        const ringMat = new THREE.MeshStandardMaterial({
+            color: spec.color,
+            emissive: spec.color,
+            emissiveIntensity: 0.45,
+            roughness: 0.2,
+            metalness: 0.3,
+            transparent: true,
+            opacity: 0.85,
+        });
+        const ringMesh = new THREE.Mesh(
+            new THREE.TorusGeometry(spec.radius, spec.tube, 16, 120),
+            ringMat,
+        );
+        ringMesh.rotation.x = spec.rx;
+        ringMesh.rotation.y = spec.ry;
+        ringMesh.position.y = spec.yOffset || 2.0;
+        towerGroup.add(ringMesh);
+
+        towerOrbitalRings.push({
+            mesh: ringMesh,
+            speedY: spec.speedY,
+            speedZ: spec.speedZ,
+        });
+    }
+
+    // 4. 雲の中から開く「夢の出発ポータル扉」（新規スキャン時に雲アバターが飛び出す）
+    const roseGoldMat = new THREE.MeshStandardMaterial({
+        color: 0xf4a4c6,
+        emissive: 0xffb8d9,
+        emissiveIntensity: 0.45,
+        roughness: 0.2,
+        metalness: 0.4,
+    });
+
+    const gateZ = 5.4;
+    const gateY = 2.0;
+
     const gateFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(4.2, 5.4, 1.2),
+        new THREE.BoxGeometry(4.2, 5.4, 0.9),
         roseGoldMat,
     );
-    gateFrame.position.set(0, 3.8, gateZ);
+    gateFrame.position.set(0, gateY, gateZ);
     towerGroup.add(gateFrame);
 
     const portalInner = new THREE.Mesh(
         new THREE.PlaneGeometry(3.2, 4.6),
         new THREE.MeshBasicMaterial({ color: 0xffffff }),
     );
-    portalInner.position.set(0, 3.6, gateZ + 0.55);
+    portalInner.position.set(0, gateY, gateZ + 0.48);
     towerGroup.add(portalInner);
 
-    doorLight = new THREE.PointLight(0xffb6d9, 0, 18);
-    doorLight.position.set(0, 3.6, gateZ + 1.5);
+    doorLight = new THREE.PointLight(0xffb6d9, 0, 22);
+    doorLight.position.set(0, gateY, gateZ + 1.6);
     towerGroup.add(doorLight);
 
-    const doorGeo = new THREE.BoxGeometry(1.62, 4.6, 0.25);
+    const doorGeo = new THREE.BoxGeometry(1.62, 4.6, 0.22);
     const doorMat = new THREE.MeshStandardMaterial({
         color: 0xfff5fa,
         emissive: 0xffd2e6,
-        emissiveIntensity: 0.2,
-        roughness: 0.2,
+        emissiveIntensity: 0.3,
+        roughness: 0.18,
     });
 
     leftDoor = new THREE.Mesh(doorGeo, doorMat);
-    leftDoor.position.set(-0.81, 3.6, gateZ + 0.68);
+    leftDoor.position.set(-0.81, gateY, gateZ + 0.6);
     towerGroup.add(leftDoor);
 
     rightDoor = new THREE.Mesh(doorGeo, doorMat);
-    rightDoor.position.set(0.81, 3.6, gateZ + 0.68);
+    rightDoor.position.set(0.81, gateY, gateZ + 0.6);
     towerGroup.add(rightDoor);
 }
 
@@ -601,7 +850,6 @@ function createColoredCloudInstance(
 
     const cloudBox = new THREE.Box3().setFromObject(baseCloudTemplate);
 
-    // 1. 内側の「モヤ（霧）状の3色ぼかしコア」
     const innerCloudModel = baseCloudTemplate.clone();
     innerCloudModel.scale.multiplyScalar(0.76);
     const innerMistMat = createInnerMistBlobMaterial(colors3);
@@ -618,7 +866,6 @@ function createColoredCloudInstance(
     });
     wrapper.add(innerCloudModel);
 
-    // 2. 外側の「すりガラスの膜」＋「真っ白な目」
     const outerCloudModel = baseCloudTemplate.clone();
     const outerMembraneMat = createOuterFrostedMembraneMaterial(
         tintColor,
@@ -661,7 +908,6 @@ function createColoredCloudInstance(
         wrapper.add(eyeGroup);
     }
 
-    // 3. 自分の雲には足元に淡い光のリングを追加（5.0サイズに合わせて拡大）
     if (isMine) {
         const ringGeo = new THREE.RingGeometry(2.35, 2.8, 48);
         const ringMat = new THREE.MeshBasicMaterial({
@@ -676,12 +922,10 @@ function createColoredCloudInstance(
         wrapper.add(myRing);
     }
 
-    // 4. 外周のやわらかいオーラ光
     const glowSprite = createSoftGlowSprite(tintColor);
     glowSprite.scale.set(isMine ? 10.5 : 7.8, isMine ? 10.5 : 7.8, 1);
     wrapper.add(glowSprite);
 
-    // 5. 会話時の吹き出しアイコン
     const symbol =
         CHAT_SYMBOLS[Math.floor(Math.random() * CHAT_SYMBOLS.length)];
     const bubbleSprite = createChatBubbleSprite(symbol);
@@ -756,17 +1000,22 @@ function createChatBubbleSprite(symbol) {
     );
 }
 
+// ==========================================
+//  無重力空間の3D立体軌道クラスター（上下の高度幅も拡張）
+// ==========================================
 function initDreamClusters() {
     dreamClusters = [];
-    const clusterCount = 16;
+    const clusterCount = 18;
     for (let i = 0; i < clusterCount; i++) {
         const angle = i * 2.39996 + (Math.random() - 0.5) * 0.3;
         const t = (i + 0.5) / clusterCount;
         const dist = 24 + Math.sqrt(t) * (WORLD_MAX_RADIUS - 32);
+        // 地面がないため、塔の上下にも立体的に雲群が漂うように高さを分散
+        const elevation = (Math.random() - 0.42) * 26.0;
         dreamClusters.push({
             x: Math.cos(angle) * dist,
             z: Math.sin(angle) * dist,
-            y: 4.5 + Math.random() * 9.5,
+            y: elevation,
             orbitAngle: angle,
             orbitRadius: dist,
             orbitSpeed:
@@ -795,7 +1044,7 @@ function spawnInitialClouds() {
         const localDist = 4.0 + Math.random() * 12.0;
         const posX = cluster.x + Math.cos(localAngle) * localDist;
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
-        const posY = cluster.y + (Math.random() - 0.5) * 3.5;
+        const posY = cluster.y + (Math.random() - 0.5) * 4.5;
 
         const { wrapper, bubbleSprite } = createColoredCloudInstance(
             pal[0],
@@ -834,7 +1083,7 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
     const localDist = 4.0 + Math.random() * 8.0;
     const posX = cluster.x + Math.cos(localAngle) * localDist;
     const posZ = cluster.z + Math.sin(localAngle) * localDist;
-    const posY = cluster.y + (Math.random() - 0.5) * 2.5;
+    const posY = cluster.y + (Math.random() - 0.5) * 3.0;
 
     const { wrapper, bubbleSprite } = createColoredCloudInstance(
         dreamMeta.colorHex,
@@ -878,7 +1127,7 @@ function spawnCloudFromTowerDoor(
         isMine,
         palette,
     );
-    wrapper.position.set(0, 3.6, 3.6);
+    wrapper.position.set(0, 2.0, 5.2);
     wrapper.scale.setScalar(0.18);
     scene.add(wrapper);
 
@@ -886,8 +1135,8 @@ function spawnCloudFromTowerDoor(
         ? 0
         : Math.floor(Math.random() * dreamClusters.length);
     const spreadAngle = (Math.random() - 0.5) * Math.PI * 0.85;
-    const targetDist = 18 + Math.random() * 18;
-    const targetHeight = 5.0 + Math.random() * 6.0;
+    const targetDist = 20 + Math.random() * 18;
+    const targetHeight = 2.0 + (Math.random() - 0.35) * 10.0;
 
     const targetPos = new THREE.Vector3(
         Math.sin(spreadAngle) * targetDist,
@@ -993,10 +1242,35 @@ function animate() {
         sharedMistUniforms[i].uTime.value += delta;
     }
 
-    const spire = towerGroup.getObjectByName("towerSpire");
-    if (spire) {
-        spire.rotation.y = elapsed * 0.8;
-        spire.position.y = 22.5 + Math.sin(elapsed * 2) * 0.25;
+    // 天球グリッドドームのゆるやかな自転
+    if (innerGridSphere) {
+        innerGridSphere.rotation.y = elapsed * 0.018;
+    }
+    if (outerGridSphere) {
+        outerGridSphere.rotation.y = -elapsed * 0.012;
+    }
+
+    // 雲の塔全体の無重力浮遊＆雲パーツの呼吸アニメーション
+    if (towerGroup) {
+        towerGroup.position.y = Math.sin(elapsed * 0.85) * 0.75;
+    }
+
+    if (towerCoreSpindle) {
+        towerCoreSpindle.rotation.y = elapsed * 0.35;
+    }
+
+    for (let i = 0; i < towerCloudPuffs.length; i++) {
+        const p = towerCloudPuffs[i];
+        const breath = 1.0 + Math.sin(elapsed * p.speed + p.phase) * 0.06;
+        p.mesh.scale.setScalar(p.baseScale * breath);
+        p.mesh.position.y =
+            p.basePos.y + Math.sin(elapsed * 1.1 + p.phase) * 0.18;
+    }
+
+    for (let i = 0; i < towerOrbitalRings.length; i++) {
+        const r = towerOrbitalRings[i];
+        r.mesh.rotation.y += r.speedY * delta;
+        r.mesh.rotation.z += r.speedZ * delta;
     }
 
     if (doorKeepOpenTimer > 0) {
@@ -1024,11 +1298,11 @@ function animate() {
         controls.update();
     } else {
         camera.position.set(
-            Math.sin(elapsed * 0.22) * 2.4,
-            10.5 + Math.cos(elapsed * 0.28) * 0.5,
-            32.0,
+            Math.sin(elapsed * 0.2) * 3.8,
+            6.5 + Math.cos(elapsed * 0.26) * 1.2,
+            38.0,
         );
-        camera.lookAt(0, 6.0, 2);
+        camera.lookAt(0, 3.0, 0);
     }
 
     renderer.render(scene, camera);
@@ -1047,7 +1321,7 @@ function updateCloudAvatars(delta, elapsed) {
             const t = Math.min(a.emergeProgress, 1);
             const ease = 1 - Math.pow(1 - t, 3);
 
-            const startPos = new THREE.Vector3(0, 3.6, 3.6);
+            const startPos = new THREE.Vector3(0, 2.0, 5.2);
             a.mesh.position.lerpVectors(startPos, a.targetPos, ease);
             a.mesh.position.y += Math.sin(t * Math.PI) * 2.2;
 
@@ -1128,7 +1402,7 @@ function updateCloudAvatars(delta, elapsed) {
         a.baseY = THREE.MathUtils.lerp(a.baseY, myCluster.y, 0.01);
 
         const distTower = Math.hypot(a.mesh.position.x, a.mesh.position.z) || 1;
-        if (distTower < 13.0) {
+        if (distTower < 15.5) {
             a.vx += (a.mesh.position.x / distTower) * 0.009;
             a.vz += (a.mesh.position.z / distTower) * 0.009;
         } else if (distTower > WORLD_MAX_RADIUS) {
