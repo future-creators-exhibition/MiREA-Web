@@ -41,14 +41,14 @@ const db = getFirestore(firebaseApp);
 
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
 const CLOUD_BASE_SIZE = 5.0;
-const WORLD_MAX_RADIUS = 165;
+const WORLD_MAX_RADIUS = 160;
 const GRASS_BASE_Y = -12.0;
 
 let scene, camera, renderer, controls;
 let skyUniforms;
 let gridDomeGroup, innerGridLines, outerGridLines;
 let giantCloudGroup, giantCloudDropLight;
-let giantCloudPuffs = [];
+let giantCloudPuffSprites = [];
 let spawnGlowTimer = 0;
 let spawnGlowProgress = 0;
 
@@ -100,10 +100,10 @@ async function init() {
     controls.panSpeed = 1.5;
     controls.zoomSpeed = 1.25;
     controls.rotateSpeed = 0.75;
-    controls.maxPolarAngle = Math.PI * 0.48; // 芝生の地面の下に潜らないよう制限
+    controls.maxPolarAngle = Math.PI * 0.49;
     controls.minPolarAngle = Math.PI * 0.12;
     controls.minDistance = 22;
-    controls.maxDistance = 185;
+    controls.maxDistance = 175;
     controls.target.set(0, 1.0, 0);
 
     controls.touches = {
@@ -129,9 +129,9 @@ async function init() {
 
     setupLights();
     createWhitePastelMistSky();
-    createCelestialGridDome();
-    createPastelGrasslandFloor();
-    createCenterGiantCloud();
+    createUpperHemisphereGridDome();
+    createHighQualityFeltGrassland();
+    createHighQualityGiantCloud();
     createConnectionLinesObject();
 
     await loadCloudModel();
@@ -211,16 +211,16 @@ function buildFallbackPalette(baseHex) {
 }
 
 function setupLights() {
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xd9ecc8, 1.55);
-    hemiLight.position.set(0, 90, 0);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xd8ecc4, 1.6);
+    hemiLight.position.set(0, 95, 0);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfffaf2, 1.25);
-    dirLight.position.set(35, 70, 42);
+    const dirLight = new THREE.DirectionalLight(0xfffaf2, 1.3);
+    dirLight.position.set(35, 72, 42);
     scene.add(dirLight);
 
-    const rimLight = new THREE.DirectionalLight(0xf3e8ff, 0.75);
-    rimLight.position.set(-40, 25, -35);
+    const rimLight = new THREE.DirectionalLight(0xf3e8ff, 0.8);
+    rimLight.position.set(-40, 28, -35);
     scene.add(rimLight);
 }
 
@@ -249,7 +249,6 @@ function createWhitePastelMistSky() {
       uniform float uTime;
       varying vec3 vWorldPosition;
 
-      // 滑らかな3D空間の斑点もや用ハッシュ
       float hash(vec3 p) {
         p = fract(p * vec3(443.897, 441.423, 437.195));
         p += dot(p, p.yzx + 19.19);
@@ -284,17 +283,14 @@ function createWhitePastelMistSky() {
       void main() {
         vec3 dir = normalize(vWorldPosition);
 
-        // 純白〜ほんのりアイボリーホワイトをベースに
         vec3 baseWhite = vec3(0.992, 0.988, 0.998);
         vec3 pastelPink = vec3(1.0, 0.80, 0.91);
         vec3 pastelPurple = vec3(0.86, 0.78, 1.0);
 
-        // 点々と浮かぶピンクのもや
         float drift1 = uTime * 0.04;
         float pinkSpots = noise3D(dir * 5.2 + vec3(drift1, -drift1 * 0.5, drift1 * 0.7));
         float pinkMask = smoothstep(0.60, 0.86, pinkSpots);
 
-        // 点々と浮かぶ紫のもや
         float purpleSpots = noise3D(dir * 5.8 + vec3(-drift1 * 0.6 + 11.3, drift1 * 0.4 + 4.7, -drift1 * 0.5));
         float purpleMask = smoothstep(0.61, 0.87, purpleSpots);
 
@@ -310,14 +306,17 @@ function createWhitePastelMistSky() {
 }
 
 // ==========================================
-//  2. 天球の極細黒グリッド ＋ ランダム交点黒ドット（維持）
+//  2. 上半球のみの極細黒グリッド ＋ ランダム交点黒ドット
 // ==========================================
-function createLatitudeLongitudeGrid(radius, latSegments, lonSegments) {
+function createUpperHemisphereGrid(radius, latSegments, lonSegments) {
     const linePositions = [];
     const intersections = [];
 
-    for (let lat = 1; lat < latSegments; lat++) {
-        const phi = (lat / latSegments) * Math.PI;
+    // 芝生より上の半球（phi: 0 〜 PI * 0.56）のみ生成して地下の線を出さない
+    const maxPhi = Math.PI * 0.56;
+
+    for (let lat = 1; lat <= latSegments; lat++) {
+        const phi = (lat / latSegments) * maxPhi;
         const y = radius * Math.cos(phi);
         const r = radius * Math.sin(phi);
 
@@ -341,8 +340,8 @@ function createLatitudeLongitudeGrid(radius, latSegments, lonSegments) {
         const sinT = Math.sin(theta);
 
         for (let lat = 0; lat < latSegments; lat++) {
-            const phi1 = (lat / latSegments) * Math.PI;
-            const phi2 = ((lat + 1) / latSegments) * Math.PI;
+            const phi1 = (lat / latSegments) * maxPhi;
+            const phi2 = ((lat + 1) / latSegments) * maxPhi;
 
             const r1 = radius * Math.sin(phi1);
             const y1 = radius * Math.cos(phi1);
@@ -381,14 +380,15 @@ function createCircleDotTexture() {
     return new THREE.CanvasTexture(canvas);
 }
 
-function createCelestialGridDome() {
+function createUpperHemisphereGridDome() {
     gridDomeGroup = new THREE.Group();
+    gridDomeGroup.position.y = GRASS_BASE_Y;
     scene.add(gridDomeGroup);
 
     const blackLineColor = 0x1a1523;
     const dotTexture = createCircleDotTexture();
 
-    const innerGrid = createLatitudeLongitudeGrid(215, 22, 44);
+    const innerGrid = createUpperHemisphereGrid(210, 14, 44);
     const innerMat = new THREE.LineBasicMaterial({
         color: blackLineColor,
         transparent: true,
@@ -423,100 +423,116 @@ function createCelestialGridDome() {
     });
     innerGridLines.add(new THREE.Points(dotGeo, dotMat));
 
-    const outerGrid = createLatitudeLongitudeGrid(275, 14, 28);
+    const outerGrid = createUpperHemisphereGrid(265, 9, 28);
     const outerMat = new THREE.LineBasicMaterial({
         color: blackLineColor,
         transparent: true,
         opacity: 0.1,
     });
     outerGridLines = new THREE.LineSegments(outerGrid.lineGeo, outerMat);
-    outerGridLines.rotation.z = 0.24;
     gridDomeGroup.add(outerGridLines);
 
-    const bandConfigs = [
-        { radius: 205, rx: Math.PI / 2, rz: 0, opacity: 0.2 },
-        { radius: 205, rx: Math.PI / 2.35, rz: 0.32, opacity: 0.13 },
-        { radius: 205, rx: Math.PI / 1.75, rz: -0.32, opacity: 0.13 },
-    ];
-    for (const b of bandConfigs) {
-        const ringGeo = new THREE.RingGeometry(
-            b.radius - 0.18,
-            b.radius + 0.18,
-            128,
-        );
-        const ringMat = new THREE.MeshBasicMaterial({
-            color: blackLineColor,
-            side: THREE.DoubleSide,
-            transparent: true,
-            opacity: b.opacity,
-        });
-        const ring = new THREE.Mesh(ringGeo, ringMat);
-        ring.rotation.x = b.rx;
-        ring.rotation.z = b.rz;
-        gridDomeGroup.add(ring);
-    }
+    // 地平線（芝生の外周）に沿う極細観測リング
+    const horizonRingGeo = new THREE.RingGeometry(202.0, 202.4, 128);
+    const horizonRingMat = new THREE.MeshBasicMaterial({
+        color: blackLineColor,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.2,
+    });
+    const horizonRing = new THREE.Mesh(horizonRingGeo, horizonRingMat);
+    horizonRing.rotation.x = -Math.PI / 2;
+    horizonRing.position.y = 1.0;
+    gridDomeGroup.add(horizonRing);
 }
 
 // ==========================================
-//  3. フェルト調の柔らかい芝生（床）＋ 草原に転がるパステル玉
+//  3. 高精細フェルト＆立体毛足芝生（床）＋ パステル玉
 // ==========================================
 function getGrassHillHeight(x, z) {
-    // 中央の巨大雲の真下付近はなだらかに、周辺へ優しい丘の起伏を作る
-    const wave1 = Math.sin(x * 0.028) * Math.cos(z * 0.026) * 2.6;
-    const wave2 = Math.sin((x + z) * 0.018) * 1.8;
-    const radialDip = -Math.exp(-(x * x + z * z) / 1600) * 1.2;
-    return GRASS_BASE_Y + wave1 + wave2 + radialDip;
+    const wave1 = Math.sin(x * 0.032) * Math.cos(z * 0.03) * 2.8;
+    const wave2 = Math.sin((x + z) * 0.02) * 1.9;
+    const wave3 = Math.cos(x * 0.065 - z * 0.055) * 0.65;
+    const radialDip = -Math.exp(-(x * x + z * z) / 1800) * 1.1;
+    return GRASS_BASE_Y + wave1 + wave2 + wave3 + radialDip;
 }
 
-function createGrassFurTexture() {
-    const size = 256;
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d");
+function createHighResGrassTextures() {
+    const size = 512;
+    const colorCanvas = document.createElement("canvas");
+    colorCanvas.width = size;
+    colorCanvas.height = size;
+    const cCtx = colorCanvas.getContext("2d");
 
-    // ベースはリファレンス画像の淡いパステルミントグリーン
-    ctx.fillStyle = "#cce3ba";
-    ctx.fillRect(0, 0, size, size);
+    const bumpCanvas = document.createElement("canvas");
+    bumpCanvas.width = size;
+    bumpCanvas.height = size;
+    const bCtx = bumpCanvas.getContext("2d");
 
-    // 細かな芝の毛羽立ちストロークを無数に描く
-    for (let i = 0; i < 4200; i++) {
+    // ベース地肌（柔らかなフェルトグリーン）
+    cCtx.fillStyle = "#c4deae";
+    cCtx.fillRect(0, 0, size, size);
+
+    bCtx.fillStyle = "#404040";
+    bCtx.fillRect(0, 0, size, size);
+
+    // 18,000本の繊細な芝の毛足を重ね描き（カラーマップ＆凹凸バンプマップ同時生成）
+    for (let i = 0; i < 18000; i++) {
         const x = Math.random() * size;
         const y = Math.random() * size;
-        const len = 3 + Math.random() * 5;
-        const tilt = (Math.random() - 0.5) * 2.4;
+        const len = 5 + Math.random() * 9;
+        const tilt = (Math.random() - 0.5) * 4.5;
 
-        const pick = Math.random();
-        if (pick < 0.45) {
-            ctx.strokeStyle = "rgba(236, 248, 222, 0.55)"; // 明るい毛先のハイライト
-        } else if (pick < 0.8) {
-            ctx.strokeStyle = "rgba(182, 212, 162, 0.52)"; // 柔らかな芝の影
+        const r = Math.random();
+        if (r < 0.28) {
+            // 根元の深いミント影
+            cCtx.strokeStyle = "rgba(164, 198, 144, 0.55)";
+            bCtx.strokeStyle = "rgba(110, 110, 110, 0.5)";
+        } else if (r < 0.68) {
+            // 中間のパステル若草色
+            cCtx.strokeStyle = "rgba(214, 236, 194, 0.65)";
+            bCtx.strokeStyle = "rgba(195, 195, 195, 0.6)";
         } else {
-            ctx.strokeStyle = "rgba(246, 252, 236, 0.65)"; // ふわふわの白っぽい産毛
+            // 毛先のふわふわした産毛ハイライト
+            cCtx.strokeStyle = "rgba(246, 253, 238, 0.78)";
+            bCtx.strokeStyle = "rgba(255, 255, 255, 0.75)";
         }
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + tilt, y - len);
-        ctx.stroke();
+
+        cCtx.lineWidth = 1.25;
+        cCtx.beginPath();
+        cCtx.moveTo(x, y);
+        cCtx.quadraticCurveTo(x + tilt * 0.4, y - len * 0.5, x + tilt, y - len);
+        cCtx.stroke();
+
+        bCtx.lineWidth = 1.25;
+        bCtx.beginPath();
+        bCtx.moveTo(x, y);
+        bCtx.lineTo(x + tilt, y - len);
+        bCtx.stroke();
     }
 
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(34, 34);
-    return tex;
+    const colorTex = new THREE.CanvasTexture(colorCanvas);
+    colorTex.wrapS = THREE.RepeatWrapping;
+    colorTex.wrapT = THREE.RepeatWrapping;
+    colorTex.repeat.set(42, 42);
+
+    const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+    bumpTex.wrapS = THREE.RepeatWrapping;
+    bumpTex.wrapT = THREE.RepeatWrapping;
+    bumpTex.repeat.set(42, 42);
+
+    return { colorTex, bumpTex };
 }
 
-function createPastelGrasslandFloor() {
+function createHighQualityFeltGrassland() {
     const grassGroup = new THREE.Group();
     scene.add(grassGroup);
 
-    const grassTex = createGrassFurTexture();
+    const { colorTex, bumpTex } = createHighResGrassTextures();
 
-    // なだらかな円形の草原ヒル（端に向かって自然にフェードアウトする大きさ）
-    const radius = 210;
-    const geo = new THREE.PlaneGeometry(radius * 2, radius * 2, 96, 96);
+    // 高分割の丘メッシュ（滑らかな起伏＋地下へ完全に蓋をするスカート形状）
+    const radius = 215;
+    const geo = new THREE.PlaneGeometry(radius * 2, radius * 2, 128, 128);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
@@ -524,29 +540,31 @@ function createPastelGrasslandFloor() {
         const vx = pos.getX(i);
         const vz = pos.getZ(i);
         const dist = Math.hypot(vx, vz);
-        // 外周ほど少し下がって天球に馴染む
-        const edgeDrop = Math.max(0, (dist - 140) * 0.14);
-        pos.setY(i, getGrassHillHeight(vx, vz) - edgeDrop);
+        const edgeLift = Math.max(0, (dist - 155) * 0.08);
+        pos.setY(i, getGrassHillHeight(vx, vz) + edgeLift);
     }
     geo.computeVertexNormals();
 
-    // フェルト・ベルベット風の柔らかいシェーディング（縁がふわっと白く光る）
     const grassMat = new THREE.MeshStandardMaterial({
-        map: grassTex,
-        bumpMap: grassTex,
-        bumpScale: 0.25,
-        color: 0xdcf0cc,
-        roughness: 0.92,
+        map: colorTex,
+        bumpMap: bumpTex,
+        bumpScale: 0.65,
+        color: 0xe4f5d6,
+        roughness: 0.94,
         metalness: 0.0,
     });
 
+    // ベルベット・産毛リムライトシェーダー拡張（丘の稜線がふわっと白く毛羽立つ表現）
     grassMat.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace(
             "#include <dithering_fragment>",
             `
-      // 芝生の輪郭・斜め視線にふわふわの産毛リム光を足す
-      float velvetRim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.2);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.95, 0.99, 0.91), velvetRim * 0.42);
+      vec3 n = normalize(vNormal);
+      vec3 v = normalize(vViewPosition);
+      float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
+      float furRim = pow(1.0 - ndotv, 1.85);
+      // 丘の稜線に向かって柔らかいクリームホワイトの産毛の輝きを加算
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.96, 1.0, 0.92), furRim * 0.56);
       #include <dithering_fragment>
       `,
         );
@@ -555,13 +573,59 @@ function createPastelGrasslandFloor() {
     const grassMesh = new THREE.Mesh(geo, grassMat);
     grassGroup.add(grassMesh);
 
-    // 草原の斜面に点々と転がるパステルカラーの丸い玉（InstancedMeshで超軽量描画）
-    const ballCount = 190;
-    const ballGeo = new THREE.SphereGeometry(0.68, 16, 14);
+    // 実際に草原の斜面に生えている「立体グラスブレード（細い芝の葉）」を4,500本配置
+    const bladeCount = 4500;
+    const bladeGeo = new THREE.ConeGeometry(0.11, 0.95, 4);
+    bladeGeo.translate(0, 0.45, 0);
+    const bladeMat = new THREE.MeshLambertMaterial({
+        color: 0xdff2ce,
+    });
+    const instancedBlades = new THREE.InstancedMesh(
+        bladeGeo,
+        bladeMat,
+        bladeCount,
+    );
+
+    const dummy = new THREE.Object3D();
+    const bladeColor = new THREE.Color();
+
+    for (let i = 0; i < bladeCount; i++) {
+        // カメラに近い中央〜中景エリア（半径95以内）に高密度で生やす
+        const ang = Math.random() * Math.PI * 2;
+        const dist = Math.pow(Math.random(), 0.72) * 95;
+        const bx = Math.cos(ang) * dist;
+        const bz = Math.sin(ang) * dist;
+        const by = getGrassHillHeight(bx, bz) - 0.05;
+
+        dummy.position.set(bx, by, bz);
+        dummy.rotation.set(
+            (Math.random() - 0.5) * 0.55,
+            Math.random() * Math.PI * 2,
+            (Math.random() - 0.5) * 0.55,
+        );
+        const hScale = 0.65 + Math.random() * 0.85;
+        dummy.scale.set(0.85, hScale, 0.85);
+        dummy.updateMatrix();
+        instancedBlades.setMatrixAt(i, dummy.matrix);
+
+        // 1本ごとに微細な明度差をつけて毛足の立体感を強調
+        const shade = 0.92 + Math.random() * 0.14;
+        bladeColor.setRGB(0.86 * shade, 0.95 * shade, 0.8 * shade);
+        instancedBlades.setColorAt(i, bladeColor);
+    }
+    instancedBlades.instanceMatrix.needsUpdate = true;
+    if (instancedBlades.instanceColor) {
+        instancedBlades.instanceColor.needsUpdate = true;
+    }
+    grassGroup.add(instancedBlades);
+
+    // 草原の斜面に点々と転がるパステルカラーの丸い玉（芝に少し埋もれて接地）
+    const ballCount = 210;
+    const ballGeo = new THREE.SphereGeometry(0.66, 18, 16);
     const ballMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        roughness: 0.55,
-        metalness: 0.02,
+        roughness: 0.62,
+        metalness: 0.0,
     });
     const instancedBalls = new THREE.InstancedMesh(ballGeo, ballMat, ballCount);
 
@@ -574,16 +638,17 @@ function createPastelGrasslandFloor() {
         new THREE.Color(0xffffff), // ミルキーホワイト
     ];
 
-    const dummy = new THREE.Object3D();
     for (let i = 0; i < ballCount; i++) {
         const ang = Math.random() * Math.PI * 2;
-        const dist = 6 + Math.sqrt(Math.random()) * 145;
+        const dist = 5 + Math.sqrt(Math.random()) * 135;
         const bx = Math.cos(ang) * dist;
         const bz = Math.sin(ang) * dist;
-        const by = getGrassHillHeight(bx, bz) + 0.35;
+        const scale = 0.72 + Math.random() * 0.75;
+        // 芝生の毛足に少し埋もれる高さに配置して自然な接地感を出す
+        const by = getGrassHillHeight(bx, bz) + 0.34 * scale;
 
-        const scale = 0.72 + Math.random() * 0.72;
         dummy.position.set(bx, by, bz);
+        dummy.rotation.set(0, 0, 0);
         dummy.scale.setScalar(scale);
         dummy.updateMatrix();
 
@@ -598,27 +663,103 @@ function createPastelGrasslandFloor() {
 }
 
 // ==========================================
-//  4. 中央上空に浮かぶ「でっかいふわふわの白い雲」（リファレンス画像準拠）
+//  4. 高精細「ふわふわ綿毛の巨大白雲」（フェルトコア＋綿毛パフのハイブリッド）
 // ==========================================
-function createFluffyWhiteCloudMaterial() {
-    return new THREE.ShaderMaterial({
+function createWhiteCottonPuffTexture() {
+    const size = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    const imgData = ctx.createImageData(size, size);
+    const data = imgData.data;
+
+    const hash2 = (x, y) => {
+        const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+        return h - Math.floor(h);
+    };
+    const noise2 = (x, y) => {
+        const ix = Math.floor(x);
+        const iy = Math.floor(y);
+        const fx = x - ix;
+        const fy = y - iy;
+        const ux = fx * fx * (3 - 2 * fx);
+        const uy = fy * fy * (3 - 2 * fy);
+        const a = hash2(ix, iy);
+        const b = hash2(ix + 1, iy);
+        const c = hash2(ix, iy + 1);
+        const d = hash2(ix + 1, iy + 1);
+        return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    };
+    const fbm2 = (x, y) => {
+        let v = 0;
+        let amp = 0.52;
+        let freq = 1.0;
+        for (let i = 0; i < 4; i++) {
+            v += noise2(x * freq, y * freq) * amp;
+            freq *= 2.15;
+            amp *= 0.48;
+        }
+        return v;
+    };
+
+    const half = size * 0.5;
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const nx = (x - half) / half;
+            const ny = (y - half) / half;
+            const dist = Math.hypot(nx, ny);
+
+            // 輪郭のフワフワしたフェルト綿毛ノイズ
+            const n = fbm2(nx * 3.6 + 2.1, ny * 3.6 + 5.7);
+            const fine = fbm2(nx * 10.5 + 7.3, ny * 10.5 + 1.4);
+
+            const edgeThreshold = 0.74 + (n - 0.5) * 0.34 + (fine - 0.5) * 0.14;
+            let alpha =
+                1.0 - Math.max(0, (dist - (edgeThreshold - 0.32)) / 0.32);
+            alpha = Math.max(0, Math.min(1, alpha));
+            alpha = alpha * alpha * (3 - 2 * alpha);
+
+            // 上部・縁は純白、下側と奥まった陰影は淡いパールラベンダーグレー
+            const lightFactor = Math.max(
+                0,
+                Math.min(1, 0.72 - ny * 0.38 + (n - 0.45) * 0.42),
+            );
+            const r = Math.round(234 + lightFactor * 21);
+            const g = Math.round(232 + lightFactor * 23);
+            const b = Math.round(244 + lightFactor * 11);
+
+            const idx = (y * size + x) * 4;
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = Math.round(alpha * 245);
+        }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    return new THREE.CanvasTexture(canvas);
+}
+
+function createHighQualityGiantCloud() {
+    giantCloudGroup = new THREE.Group();
+    giantCloudGroup.position.set(0, 6.5, 0);
+    scene.add(giantCloudGroup);
+
+    giantCloudPuffSprites = [];
+
+    // 1. 内側の立体陰影を支える「フェルト調ボリュームコア」
+    const coreMat = new THREE.ShaderMaterial({
         uniforms: {
             uTopColor: { value: new THREE.Color(0xffffff) },
-            uMidColor: { value: new THREE.Color(0xf7f5fb) },
-            uShadowColor: { value: new THREE.Color(0xe3dfee) },
-            uRimColor: { value: new THREE.Color(0xffffff) },
-            uLightDir: {
-                value: new THREE.Vector3(0.35, 0.85, 0.45).normalize(),
-            },
+            uShadowColor: { value: new THREE.Color(0xdfdbe9) },
+            uLightDir: { value: new THREE.Vector3(0.3, 0.9, 0.4).normalize() },
         },
         vertexShader: `
       varying vec3 vNormal;
       varying vec3 vViewDir;
-      varying vec3 vWorldPos;
-
       void main() {
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        vWorldPos = worldPos.xyz;
         vNormal = normalize(mat3(modelMatrix) * normal);
         vViewDir = normalize(cameraPosition - worldPos.xyz);
         gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -626,109 +767,99 @@ function createFluffyWhiteCloudMaterial() {
     `,
         fragmentShader: `
       uniform vec3 uTopColor;
-      uniform vec3 uMidColor;
       uniform vec3 uShadowColor;
-      uniform vec3 uRimColor;
       uniform vec3 uLightDir;
-
       varying vec3 vNormal;
       varying vec3 vViewDir;
-      varying vec3 vWorldPos;
-
-      float hash(vec3 p) {
-        p = fract(p * 0.3183099 + 0.1);
-        p *= 17.0;
-        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-      }
-
-      float noise(vec3 x) {
-        vec3 i = floor(x);
-        vec3 f = fract(x);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
-              mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
-          mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
-              mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
-          f.z
-        );
-      }
-
       void main() {
         vec3 n = normalize(vNormal);
         vec3 v = normalize(vViewDir);
-
-        // フェルト・綿毛のような微細な表面繊維ノイズ
-        float fuzz = noise(vWorldPos * 3.8) * 0.6 + noise(vWorldPos * 9.5) * 0.4;
-
         float ndotl = dot(n, uLightDir) * 0.5 + 0.5;
-        vec3 col = mix(uShadowColor, uMidColor, smoothstep(0.15, 0.58, ndotl));
-        col = mix(col, uTopColor, smoothstep(0.52, 0.92, ndotl));
-
-        // 輪郭に向かってふわっと白く輝くフェルトリム光
-        float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
-        float rim = pow(1.0 - ndotv, 1.65);
-        col = mix(col, uRimColor, rim * 0.78);
-
-        // 微細な綿毛の明るさゆらぎ
-        col += (fuzz - 0.5) * 0.045;
-
+        float rim = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 1.5);
+        vec3 col = mix(uShadowColor, uTopColor, smoothstep(0.18, 0.82, ndotl));
+        col = mix(col, vec3(1.0), rim * 0.85);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
     });
-}
 
-function createCenterGiantCloud() {
-    giantCloudGroup = new THREE.Group();
-    giantCloudGroup.position.set(0, 6.5, 0);
-    scene.add(giantCloudGroup);
-
-    giantCloudPuffs = [];
-    const cloudMat = createFluffyWhiteCloudMaterial();
-
-    // リファレンス画像のように、大小のモコモコした白い雲球体がギュッと集まったフォルム
-    const puffSpecs = [
-        // 頂上の大きな丸み
-        { x: 0.0, y: 4.8, z: 0.0, r: 5.4 },
-        { x: -3.2, y: 3.6, z: 1.4, r: 4.3 },
-        { x: 3.4, y: 3.4, z: 1.0, r: 4.4 },
-        { x: 0.4, y: 3.8, z: -3.0, r: 4.5 },
-        // 中段の左右に広がるボリューム
-        { x: -6.4, y: 1.2, z: 0.6, r: 4.6 },
-        { x: 6.6, y: 1.0, z: 0.4, r: 4.7 },
-        { x: -3.6, y: 1.4, z: 3.6, r: 4.4 },
-        { x: 3.6, y: 1.3, z: 3.5, r: 4.5 },
-        { x: -4.0, y: 1.2, z: -3.4, r: 4.3 },
-        { x: 4.2, y: 1.1, z: -3.2, r: 4.4 },
-        // 下部のふっくらした雲底
-        { x: -5.2, y: -1.4, z: 1.8, r: 3.8 },
-        { x: 5.0, y: -1.5, z: 1.6, r: 3.9 },
-        { x: -2.0, y: -1.8, z: 2.8, r: 4.0 },
-        { x: 2.2, y: -1.7, z: 2.6, r: 4.0 },
-        { x: 0.0, y: -2.0, z: -1.5, r: 4.2 },
-        { x: -4.6, y: -1.4, z: -2.2, r: 3.7 },
-        { x: 4.6, y: -1.4, z: -2.0, r: 3.7 },
+    const corePuffs = [
+        { x: 0.0, y: 4.2, z: 0.0, r: 4.8 },
+        { x: -3.2, y: 3.1, z: 1.2, r: 3.8 },
+        { x: 3.3, y: 3.0, z: 0.9, r: 3.9 },
+        { x: -5.8, y: 0.9, z: 0.4, r: 4.1 },
+        { x: 6.0, y: 0.8, z: 0.3, r: 4.2 },
+        { x: -3.0, y: 1.0, z: 3.1, r: 3.9 },
+        { x: 3.1, y: 0.9, z: 3.0, r: 4.0 },
+        { x: -3.2, y: 0.9, z: -2.9, r: 3.8 },
+        { x: 3.3, y: 0.8, z: -2.8, r: 3.9 },
+        { x: -4.4, y: -1.4, z: 1.2, r: 3.4 },
+        { x: 4.4, y: -1.4, z: 1.1, r: 3.5 },
+        { x: 0.0, y: -1.7, z: 0.2, r: 3.8 },
     ];
 
-    for (let i = 0; i < puffSpecs.length; i++) {
-        const p = puffSpecs[i];
+    for (const p of corePuffs) {
         const mesh = new THREE.Mesh(
-            new THREE.SphereGeometry(p.r, 32, 24),
-            cloudMat,
+            new THREE.SphereGeometry(p.r, 24, 20),
+            coreMat,
         );
         mesh.position.set(p.x, p.y, p.z);
         giantCloudGroup.add(mesh);
+    }
 
-        giantCloudPuffs.push({
-            mesh,
-            baseScale: 1.0,
-            phase: i * 0.7,
-            speed: 0.9 + (i % 4) * 0.15,
+    // 2. 外周を覆う高精細「綿毛ボリュームパフ群」（輪郭のフワフワ毛羽立ちと繊細な陰影）
+    const cottonTex = createWhiteCottonPuffTexture();
+    const outerClusters = [
+        // 頂上ドーム
+        { x: 0.0, y: 5.4, z: 0.2, scale: 11.2, tint: 0xffffff },
+        { x: -2.8, y: 4.5, z: 2.2, scale: 9.6, tint: 0xfdfcff },
+        { x: 3.0, y: 4.4, z: 2.0, scale: 9.8, tint: 0xfdfcff },
+        { x: 0.2, y: 4.6, z: -3.2, scale: 9.8, tint: 0xfaf8ff },
+        // 中段モコモコ
+        { x: -6.8, y: 1.5, z: 1.2, scale: 10.2, tint: 0xfcfbff },
+        { x: 7.0, y: 1.4, z: 1.0, scale: 10.4, tint: 0xfcfbff },
+        { x: -3.8, y: 1.8, z: 4.4, scale: 10.0, tint: 0xffffff },
+        { x: 3.8, y: 1.7, z: 4.3, scale: 10.2, tint: 0xffffff },
+        { x: -4.2, y: 1.6, z: -4.1, scale: 9.8, tint: 0xf6f4fc },
+        { x: 4.3, y: 1.5, z: -4.0, scale: 9.8, tint: 0xf6f4fc },
+        { x: -7.2, y: 0.8, z: -2.2, scale: 9.4, tint: 0xf5f3fb },
+        { x: 7.3, y: 0.7, z: -2.0, scale: 9.4, tint: 0xf5f3fb },
+        // 雲底の柔らかな影を含むふくらみ
+        { x: -5.4, y: -1.6, z: 2.4, scale: 8.8, tint: 0xeeebf7 },
+        { x: 5.4, y: -1.6, z: 2.2, scale: 8.8, tint: 0xeeebf7 },
+        { x: -1.8, y: -2.0, z: 3.4, scale: 9.0, tint: 0xf0edf9 },
+        { x: 2.0, y: -1.9, z: 3.2, scale: 9.0, tint: 0xf0edf9 },
+        { x: 0.0, y: -2.2, z: -2.4, scale: 9.2, tint: 0xebe8f5 },
+        { x: -5.2, y: -1.5, z: -2.8, scale: 8.6, tint: 0xebe8f5 },
+        { x: 5.2, y: -1.5, z: -2.6, scale: 8.6, tint: 0xebe8f5 },
+    ];
+
+    for (let i = 0; i < outerClusters.length; i++) {
+        const c = outerClusters[i];
+        const mat = new THREE.SpriteMaterial({
+            map: cottonTex,
+            color: c.tint,
+            transparent: true,
+            opacity: 0.96,
+            depthWrite: false,
+        });
+        mat.rotation = (i * 1.17) % (Math.PI * 2);
+
+        const sprite = new THREE.Sprite(mat);
+        sprite.position.set(c.x, c.y, c.z);
+        sprite.scale.set(c.scale * 1.08, c.scale * 0.96, 1);
+        giantCloudGroup.add(sprite);
+
+        giantCloudPuffSprites.push({
+            sprite,
+            baseScaleX: c.scale * 1.08,
+            baseScaleY: c.scale * 0.96,
+            phase: i * 0.65,
+            speed: 0.75 + (i % 5) * 0.12,
         });
     }
 
-    // 巨大雲の真下（アバター誕生ポイント）を優しく照らすライト
+    // 3. 新しい夢が生まれる瞬間の柔らかな光
     giantCloudDropLight = new THREE.PointLight(0xffd6ec, 0, 26);
     giantCloudDropLight.position.set(0, -4.5, 0);
     giantCloudGroup.add(giantCloudDropLight);
@@ -1098,7 +1229,6 @@ function initDreamClusters() {
         const dist = 28 + Math.sqrt(t) * (WORLD_MAX_RADIUS - 34);
         const cx = Math.cos(angle) * dist;
         const cz = Math.sin(angle) * dist;
-        // 芝生の丘より上の空間を漂う高さに設定
         const groundY = getGrassHillHeight(cx, cz);
         const elevation = groundY + 6.5 + Math.random() * 14.0;
         dreamClusters.push({
@@ -1329,6 +1459,35 @@ function addToPocket(meta, isSelf = false, notify = true) {
     }
 }
 
+// ==========================================
+//  カメラ・注視点が芝生より下の半球へ潜らないよう厳密に制限
+// ==========================================
+function clampCameraAboveGrassland() {
+    // 1. 注視点（OrbitControls.target）を芝生の上空＋水平範囲内に制限
+    const maxTargetR = 135;
+    const tDist = Math.hypot(controls.target.x, controls.target.z);
+    if (tDist > maxTargetR) {
+        const ratio = maxTargetR / tDist;
+        controls.target.x *= ratio;
+        controls.target.z *= ratio;
+    }
+    const minTargetY =
+        getGrassHillHeight(controls.target.x, controls.target.z) + 2.5;
+    if (controls.target.y < minTargetY) {
+        controls.target.y = minTargetY;
+    }
+    if (controls.target.y > 42.0) {
+        controls.target.y = 42.0;
+    }
+
+    // 2. カメラ自身の座標も、その真下の芝生の高さ＋2.5mより下に絶対に行かせない
+    const minCamY =
+        getGrassHillHeight(camera.position.x, camera.position.z) + 2.5;
+    if (camera.position.y < minCamY) {
+        camera.position.y = minCamY;
+    }
+}
+
 function animate() {
     const delta = clock.getDelta();
     const elapsed = clock.getElapsedTime();
@@ -1351,13 +1510,12 @@ function animate() {
         giantCloudGroup.position.y = 6.5 + Math.sin(elapsed * 0.8) * 0.7;
         giantCloudGroup.rotation.y = Math.sin(elapsed * 0.25) * 0.08;
     }
-    for (let i = 0; i < giantCloudPuffs.length; i++) {
-        const p = giantCloudPuffs[i];
-        const s = 1.0 + Math.sin(elapsed * p.speed + p.phase) * 0.025;
-        p.mesh.scale.setScalar(s);
+    for (let i = 0; i < giantCloudPuffSprites.length; i++) {
+        const p = giantCloudPuffSprites[i];
+        const pulse = 1.0 + Math.sin(elapsed * p.speed + p.phase) * 0.03;
+        p.sprite.scale.set(p.baseScaleX * pulse, p.baseScaleY * pulse, 1);
     }
 
-    // 新しい雲が生まれる瞬間の柔らかな発光
     if (spawnGlowTimer > 0) {
         spawnGlowTimer -= delta;
         spawnGlowProgress = THREE.MathUtils.lerp(spawnGlowProgress, 1, 0.08);
@@ -1378,6 +1536,7 @@ function animate() {
 
     if (isExploreMode) {
         controls.update();
+        clampCameraAboveGrassland();
     } else {
         camera.position.set(
             Math.sin(elapsed * 0.18) * 5.5,
@@ -1399,7 +1558,6 @@ function updateCloudAvatars(delta, elapsed) {
     for (let i = 0; i < len; i++) {
         const a = cloudAvatars[i];
 
-        // 中央の巨大雲からぽとりと降りて、草原上空へふわりと漂い出す
         if (a.state === "GIANT_CLOUD_DROP") {
             a.emergeProgress += delta * 0.48;
             const t = Math.min(a.emergeProgress, 1);
@@ -1495,7 +1653,6 @@ function updateCloudAvatars(delta, elapsed) {
             a.vz += dzCluster * invDist * 0.0042;
         }
 
-        // 芝生の地面にめり込まないよう最低高度を保ちつつ目標高度へ補間
         const minSafeY =
             getGrassHillHeight(a.mesh.position.x, a.mesh.position.z) + 4.2;
         const desiredY = Math.max(minSafeY, myCluster.y);
