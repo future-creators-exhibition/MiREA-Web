@@ -48,9 +48,7 @@ let skyUniforms;
 let gridDomeGroup, innerGridLines, outerGridLines;
 let towerGroup, leftDoor, rightDoor, doorLight;
 let towerPuffSprites = [];
-let towerHangingStrands = [];
 let towerSparklePoints = null;
-let towerSparkleBaseSizes = null;
 let towerOrbitalRings = [];
 let doorOpenProgress = 0;
 let doorKeepOpenTimer = 0;
@@ -78,7 +76,7 @@ async function init() {
     scene.fog = new THREE.FogExp2(0xfff4fa, 0.0018);
 
     camera = new THREE.PerspectiveCamera(
-        50,
+        52,
         window.innerWidth / window.innerHeight,
         0.1,
         750,
@@ -107,7 +105,7 @@ async function init() {
     controls.minPolarAngle = Math.PI * 0.15;
     controls.minDistance = 20;
     controls.maxDistance = 195;
-    controls.target.set(0, 2.0, 0);
+    controls.target.set(0, 4.0, 0);
 
     controls.touches = {
         ONE: THREE.TOUCH.PAN,
@@ -133,7 +131,7 @@ async function init() {
     setupLights();
     createAnimatedDreamSky();
     createCelestialGridDome();
-    createCottonCandyCumulonimbusTower();
+    createCumulonimbusPillarTower();
     createConnectionLinesObject();
 
     await loadCloudModel();
@@ -227,7 +225,7 @@ function setupLights() {
 }
 
 // ==========================================
-//  背景のパステル天球グラデーション（淡い空色×パステルピンク×ラベンダー）
+//  背景のパステル天球グラデーション
 // ==========================================
 function createAnimatedDreamSky() {
     skyUniforms = {
@@ -423,7 +421,7 @@ function createCelestialGridDome() {
 }
 
 // ==========================================
-//  綿あめのようなフワフワ繊維質「ボリューム雲パフ」テクスチャ生成
+//  フワフワ繊維質「ボリューム雲パフ」テクスチャ生成
 // ==========================================
 function createFluffyCottonPuffTexture() {
     const size = 256;
@@ -434,7 +432,6 @@ function createFluffyCottonPuffTexture() {
     const imgData = ctx.createImageData(size, size);
     const data = imgData.data;
 
-    // 簡易2Dバリューノイズで綿毛のモコモコと繊維状のエッジを描く
     const hash2 = (x, y) => {
         const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
         return h - Math.floor(h);
@@ -471,23 +468,20 @@ function createFluffyCottonPuffTexture() {
             const ny = (y - half) / half;
             const dist = Math.hypot(nx, ny);
 
-            // 綿毛のフワフワした外周ノイズ
             const n = fbm2(nx * 3.4 + 4.2, ny * 3.4 + 1.9);
             const fine = fbm2(nx * 9.5 + 8.1, ny * 9.5 + 3.4);
 
-            // 中心は密度が高く、外周はノイズで不規則に毛羽立って消える
             const edgeThreshold = 0.72 + (n - 0.5) * 0.36 + (fine - 0.5) * 0.14;
             let alpha =
                 1.0 - Math.max(0, (dist - (edgeThreshold - 0.34)) / 0.34);
             alpha = Math.max(0, Math.min(1, alpha));
             alpha = alpha * alpha * (3 - 2 * alpha);
 
-            // 雲のふっくら感（上側が明るく、下側と奥まった谷間に陰影）
             const topLight = Math.max(
                 0,
                 Math.min(1, 0.72 - ny * 0.35 + (n - 0.45) * 0.45),
             );
-            const shade = Math.round(212 + topLight * 43); // 212〜255の柔らかな明暗
+            const shade = Math.round(212 + topLight * 43);
 
             const idx = (y * size + x) * 4;
             data[idx] = shade;
@@ -501,11 +495,9 @@ function createFluffyCottonPuffTexture() {
     return new THREE.CanvasTexture(canvas);
 }
 
-// ==========================================
-//  シャンデリア装飾用テクスチャ（星・蝶・オーロラビーズ・十字キラめき）
-// ==========================================
-function createCharmTexture(type) {
-    const size = 96;
+// 繊細な光の粒テクスチャ
+function createSoftSparkleTexture() {
+    const size = 64;
     const canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
@@ -513,191 +505,117 @@ function createCharmTexture(type) {
     const cx = size / 2;
     const cy = size / 2;
 
-    if (type === "star") {
-        // パステルピンク〜ゴールドに輝く星チャーム
-        const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 36);
-        grad.addColorStop(0, "rgba(255, 255, 255, 0.98)");
-        grad.addColorStop(0.55, "rgba(255, 198, 226, 0.92)");
-        grad.addColorStop(1, "rgba(255, 224, 178, 0.0)");
-        ctx.fillStyle = grad;
+    const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, 28);
+    glow.addColorStop(0, "rgba(255, 255, 255, 1.0)");
+    glow.addColorStop(0.3, "rgba(255, 232, 246, 0.7)");
+    glow.addColorStop(1, "rgba(255, 255, 255, 0.0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
 
-        ctx.beginPath();
-        const spikes = 5;
-        const outerR = 30;
-        const innerR = 13;
-        for (let i = 0; i < spikes * 2; i++) {
-            const r = i % 2 === 0 ? outerR : innerR;
-            const angle = (i * Math.PI) / spikes - Math.PI / 2;
-            const px = cx + Math.cos(angle) * r;
-            const py = cy + Math.sin(angle) * r;
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-    } else if (type === "butterfly") {
-        // 透け感のあるオーロラ蝶チャーム
-        ctx.save();
-        ctx.translate(cx, cy);
-        const wingGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 34);
-        wingGrad.addColorStop(0, "rgba(255, 255, 255, 0.95)");
-        wingGrad.addColorStop(0.5, "rgba(255, 188, 224, 0.85)");
-        wingGrad.addColorStop(1, "rgba(182, 224, 255, 0.72)");
-        ctx.fillStyle = wingGrad;
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
-        ctx.lineWidth = 1.8;
-
-        // 上翅（左右）
-        for (const dir of [-1, 1]) {
-            ctx.beginPath();
-            ctx.moveTo(0, -2);
-            ctx.bezierCurveTo(dir * 26, -28, dir * 36, -4, dir * 10, 4);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-
-            // 下翅（左右）
-            ctx.beginPath();
-            ctx.moveTo(0, 3);
-            ctx.bezierCurveTo(dir * 24, 6, dir * 20, 28, dir * 4, 16);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-        }
-        ctx.restore();
-    } else if (type === "glare") {
-        // 十字のシャープなキラめき（✦）
-        const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, 42);
-        glow.addColorStop(0, "rgba(255, 255, 255, 1.0)");
-        glow.addColorStop(0.25, "rgba(255, 232, 246, 0.75)");
-        glow.addColorStop(1, "rgba(255, 255, 255, 0.0)");
-        ctx.fillStyle = glow;
-        ctx.fillRect(0, 0, size, size);
-
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 42);
-        ctx.quadraticCurveTo(cx, cy, cx + 42, cy);
-        ctx.quadraticCurveTo(cx, cy, cx, cy + 42);
-        ctx.quadraticCurveTo(cx, cy, cx - 42, cy);
-        ctx.quadraticCurveTo(cx, cy, cx, cy - 42);
-        ctx.fill();
-    } else {
-        // 虹色ビーズ
-        const beadGrad = ctx.createRadialGradient(
-            cx - 6,
-            cy - 6,
-            2,
-            cx,
-            cy,
-            20,
-        );
-        beadGrad.addColorStop(0, "#ffffff");
-        beadGrad.addColorStop(0.45, "rgba(255, 212, 236, 0.92)");
-        beadGrad.addColorStop(0.85, "rgba(196, 228, 255, 0.85)");
-        beadGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
-        ctx.fillStyle = beadGrad;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 18, 0, Math.PI * 2);
-        ctx.fill();
-    }
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 26);
+    ctx.quadraticCurveTo(cx, cy, cx + 26, cy);
+    ctx.quadraticCurveTo(cx, cy, cx, cy + 26);
+    ctx.quadraticCurveTo(cx, cy, cx - 26, cy);
+    ctx.quadraticCurveTo(cx, cy, cx, cy - 26);
+    ctx.fill();
 
     return new THREE.CanvasTexture(canvas);
 }
 
 // ==========================================
-//  綿あめ積乱雲タワー ＋ 星と蝶のシャンデリア装飾（軽量・高密度表現）
+//  縦に立ち昇る「積乱雲の柱（タワー）」× 綿あめパステルマーブル質感
 // ==========================================
-function createCottonCandyCumulonimbusTower() {
+function createCumulonimbusPillarTower() {
     towerGroup = new THREE.Group();
     scene.add(towerGroup);
 
     towerPuffSprites = [];
-    towerHangingStrands = [];
     towerOrbitalRings = [];
 
     const cottonTexture = createFluffyCottonPuffTexture();
-    const starTex = createCharmTexture("star");
-    const butterflyTex = createCharmTexture("butterfly");
-    const beadTex = createCharmTexture("bead");
-    const glareTex = createCharmTexture("glare");
+    const sparkleTex = createSoftSparkleTexture();
 
-    // パステルカラーパレット（リファレンス画像のピンク・スカイブルー・クリームイエロー・純白）
+    // パステルマーブル配色（ピンク・スカイブルー・クリームイエロー・純白・ラベンダー影）
     const colorPink = new THREE.Color(0xffb8d9);
     const colorBlue = new THREE.Color(0xb8e0ff);
     const colorYellow = new THREE.Color(0xfff0b8);
     const colorWhite = new THREE.Color(0xffffff);
     const colorShadow = new THREE.Color(0xd6c4f2);
 
-    // 1. 中心の柔らかい発光コア（雲の隙間から光が漏れるように）
+    // 1. 塔の芯になる縦長の柔らかい発光コア（隙間から光が滲むように）
     const coreMat = new THREE.MeshBasicMaterial({
         color: 0xfff5fa,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.75,
     });
     const coreMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(6.8, 20, 20),
+        new THREE.CylinderGeometry(4.2, 6.2, 30, 18, 1),
         coreMat,
     );
-    coreMesh.scale.set(1.15, 1.45, 1.15);
-    coreMesh.position.set(0, 6.5, 0);
+    coreMesh.position.set(0, 4.0, 0);
     towerGroup.add(coreMesh);
 
-    // 2. 積乱雲シルエットを形成する「綿あめ雲パフ」の3Dボリューム配置
-    // 層ごとの高さ(y)・広がり半径(r)・パフ数・サイズ
-    const cloudLayers = [
-        // 雲底（平らに広がるベース）
-        { y: -1.5, r: 8.5, count: 14, size: 9.2 },
-        { y: 0.2, r: 11.2, count: 18, size: 10.4 },
-        { y: 2.2, r: 12.6, count: 20, size: 11.0 },
-        // 中腹のモクモクした塊（ピンク・ブルー・イエローが混ざるエリア）
-        { y: 5.0, r: 11.0, count: 18, size: 10.6 },
-        { y: 7.8, r: 9.2, count: 16, size: 9.8 },
-        { y: 10.5, r: 7.8, count: 14, size: 9.2 },
-        // 頂上の大きく盛り上がる入道雲ドーム
-        { y: 13.0, r: 6.2, count: 12, size: 8.6 },
-        { y: 15.2, r: 3.6, count: 8, size: 7.8 },
-        { y: 16.8, r: 1.2, count: 4, size: 6.8 },
+    // 2. 縦にそびえ立つ「積乱雲の柱（タワー）」の層構成
+    // 下から上へ高く伸び、中腹でうねりながら積乱雲の塔を形成
+    const pillarLayers = [
+        // 雲の土台（どっしりとしたベース）
+        { y: -11.5, r: 7.2, count: 14, size: 8.6 },
+        { y: -9.0, r: 8.4, count: 16, size: 9.2 },
+        { y: -6.2, r: 7.6, count: 15, size: 8.8 },
+        // 下部〜中腹の立ち昇る雲の柱
+        { y: -3.2, r: 6.5, count: 14, size: 8.4 },
+        { y: 0.0, r: 5.8, count: 13, size: 8.2 },
+        { y: 3.2, r: 5.4, count: 13, size: 8.0 },
+        { y: 6.4, r: 4.8, count: 12, size: 7.6 },
+        // 上部の膨らみ（入道雲の頭に向かって広がる）
+        { y: 9.6, r: 5.8, count: 14, size: 8.2 },
+        { y: 12.6, r: 6.8, count: 15, size: 8.6 },
+        { y: 15.4, r: 5.6, count: 13, size: 8.0 },
+        { y: 18.0, r: 3.8, count: 10, size: 7.4 },
+        { y: 20.2, r: 1.8, count: 6, size: 6.6 },
+        { y: 21.8, r: 0.5, count: 3, size: 5.8 },
     ];
 
-    let seed = 77;
+    let seed = 88;
     const rand = () => {
         seed = (seed * 1664525 + 1013904223) % 4294967296;
         return seed / 4294967296;
     };
 
-    for (let lIdx = 0; lIdx < cloudLayers.length; lIdx++) {
-        const layer = cloudLayers[lIdx];
+    for (let lIdx = 0; lIdx < pillarLayers.length; lIdx++) {
+        const layer = pillarLayers[lIdx];
+        // 柱が真っ直ぐすぎないよう、高さに応じてわずかにS字にうねらせる
+        const swayX = Math.sin(lIdx * 0.55) * 1.1;
+        const swayZ = Math.cos(lIdx * 0.45) * 0.9;
+
         for (let i = 0; i < layer.count; i++) {
             const angle =
                 (i / layer.count) * Math.PI * 2 +
-                lIdx * 0.55 +
+                lIdx * 0.62 +
                 (rand() - 0.5) * 0.35;
-            const dist = layer.r * (0.45 + rand() * 0.65);
-            const px = Math.cos(angle) * dist;
-            const pz = Math.sin(angle) * dist;
-            const py = layer.y + (rand() - 0.5) * 1.8;
+            const dist = layer.r * (0.48 + rand() * 0.62);
+            const px = swayX + Math.cos(angle) * dist;
+            const pz = swayZ + Math.sin(angle) * dist;
+            const py = layer.y + (rand() - 0.5) * 1.6;
 
-            // 空間座標に応じたパステル3色マーブル配色
-            // 左〜中央はスカイブルー、右〜上はパステルピンク、右下寄りにクリームイエロー、頂上は純白
+            // パステル3色マーブル配色（ピンク・水色・淡いイエロー・純白が自然に溶け合う）
             const zoneVal =
-                Math.sin(px * 0.16 + py * 0.12) + Math.cos(pz * 0.15) * 0.5;
+                Math.sin(px * 0.22 + py * 0.14) +
+                Math.cos(pz * 0.2 - py * 0.1) * 0.55;
             const tint = new THREE.Color();
 
-            if (py > 13.5) {
-                tint.copy(colorWhite).lerp(colorPink, 0.35);
-            } else if (py < 0.0) {
-                // 雲底は淡いラベンダーとピンクの柔らかな影
-                tint.copy(colorShadow).lerp(colorPink, 0.55);
-            } else if (zoneVal < -0.35) {
-                tint.copy(colorBlue).lerp(colorWhite, 0.3);
-            } else if (zoneVal > 0.45 && px > 0) {
-                tint.copy(colorYellow).lerp(colorPink, 0.42);
+            if (py > 17.5) {
+                tint.copy(colorWhite).lerp(colorPink, 0.3);
+            } else if (py < -8.5) {
+                tint.copy(colorShadow).lerp(colorPink, 0.52);
+            } else if (zoneVal < -0.32) {
+                tint.copy(colorBlue).lerp(colorWhite, 0.28);
+            } else if (zoneVal > 0.48 && px > -1.0) {
+                tint.copy(colorYellow).lerp(colorPink, 0.4);
             } else {
-                tint.copy(colorPink).lerp(colorWhite, 0.28);
+                tint.copy(colorPink).lerp(colorWhite, 0.26);
             }
 
             const mat = new THREE.SpriteMaterial({
@@ -710,102 +628,32 @@ function createCottonCandyCumulonimbusTower() {
 
             const puff = new THREE.Sprite(mat);
             puff.position.set(px, py, pz);
-            const pScale = layer.size * (0.82 + rand() * 0.38);
-            puff.scale.set(pScale * 1.12, pScale * 0.96, 1);
-            // 綿毛テクスチャの向きをランダムに回転させて反復感を消す
+            const pScale = layer.size * (0.84 + rand() * 0.36);
+            puff.scale.set(pScale * 1.06, pScale * 1.04, 1);
             puff.material.rotation = rand() * Math.PI * 2;
             towerGroup.add(puff);
 
             towerPuffSprites.push({
                 sprite: puff,
-                basePos: new THREE.Vector3(px, py, pz),
-                baseScaleX: pScale * 1.12,
-                baseScaleY: pScale * 0.96,
+                baseScaleX: pScale * 1.06,
+                baseScaleY: pScale * 1.04,
                 phase: rand() * Math.PI * 2,
                 speed: 0.6 + rand() * 0.5,
             });
         }
     }
 
-    // 3. 雲の下から垂れ下がる「星・蝶・オーロラビーズのシャンデリア装飾」
-    const strandCount = 16;
-    for (let s = 0; s < strandCount; s++) {
-        const sAngle = (s / strandCount) * Math.PI * 2 + rand() * 0.4;
-        const sRadius = 1.5 + rand() * 8.5;
-        const sx = Math.cos(sAngle) * sRadius;
-        const sz = Math.sin(sAngle) * sRadius;
-        const startY = -1.2 + rand() * 1.4;
-        const strandLength = 10.0 + rand() * 11.0;
-
-        const strandGroup = new THREE.Group();
-        strandGroup.position.set(sx, startY, sz);
-
-        // 極細の光の糸
-        const lineGeo = new THREE.BufferGeometry().setFromPoints([
-            new THREE.Vector3(0, 0, 0),
-            new THREE.Vector3(0, -strandLength, 0),
-        ]);
-        const lineMat = new THREE.LineBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.55,
-        });
-        strandGroup.add(new THREE.Line(lineGeo, lineMat));
-
-        // 糸に沿って星・蝶・ビーズを等間隔に配置
-        const itemCount = 5 + Math.floor(rand() * 4);
-        for (let k = 1; k <= itemCount; k++) {
-            const ratio = k / (itemCount + 0.5);
-            const iy = -strandLength * ratio;
-            const pick = rand();
-
-            let tex = beadTex;
-            let charmScale = 0.85;
-            if (pick < 0.34) {
-                tex = starTex;
-                charmScale = 1.35 + rand() * 0.55;
-            } else if (pick < 0.62) {
-                tex = butterflyTex;
-                charmScale = 1.65 + rand() * 0.65;
-            }
-
-            const charmMat = new THREE.SpriteMaterial({
-                map: tex,
-                transparent: true,
-                opacity: 0.92,
-                depthWrite: false,
-            });
-            const charm = new THREE.Sprite(charmMat);
-            charm.position.set(
-                (rand() - 0.5) * 0.25,
-                iy,
-                (rand() - 0.5) * 0.25,
-            );
-            charm.scale.set(charmScale, charmScale, 1);
-            strandGroup.add(charm);
-        }
-
-        towerGroup.add(strandGroup);
-        towerHangingStrands.push({
-            group: strandGroup,
-            phase: rand() * Math.PI * 2,
-            swaySpeed: 0.9 + rand() * 0.6,
-        });
-    }
-
-    // 4. 雲の周囲とシャンデリアに舞う「十字のキラめき（✦）＆スターダスト」
-    const sparkleCount = 95;
+    // 3. 雲の塔の周囲に控えめに舞う「繊細な光の粒」
+    const sparkleCount = 55;
     const sparklePositions = new Float32Array(sparkleCount * 3);
-    towerSparkleBaseSizes = new Float32Array(sparkleCount);
 
     for (let i = 0; i < sparkleCount; i++) {
         const ang = rand() * Math.PI * 2;
-        const rad = 2.5 + rand() * 14.5;
-        const sy = -15.0 + rand() * 34.0;
+        const rad = 4.5 + rand() * 10.5;
+        const sy = -13.0 + rand() * 36.0;
         sparklePositions[i * 3] = Math.cos(ang) * rad;
         sparklePositions[i * 3 + 1] = sy;
         sparklePositions[i * 3 + 2] = Math.sin(ang) * rad;
-        towerSparkleBaseSizes[i] = 1.4 + rand() * 2.4;
     }
 
     const sparkleGeo = new THREE.BufferGeometry();
@@ -814,37 +662,47 @@ function createCottonCandyCumulonimbusTower() {
         new THREE.BufferAttribute(sparklePositions, 3),
     );
     const sparkleMat = new THREE.PointsMaterial({
-        map: glareTex,
-        size: 2.6,
+        map: sparkleTex,
+        size: 1.9,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.85,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
     });
     towerSparklePoints = new THREE.Points(sparkleGeo, sparkleMat);
     towerGroup.add(towerSparklePoints);
 
-    // 5. 極細の観測リング（控えめに1〜2本添えてMiREAの世界観と繋ぐ）
+    // 4. 塔の周囲を取り巻く極細の観測軌道リング
     const ringSpecs = [
         {
-            radius: 16.5,
+            radius: 13.5,
             tube: 0.045,
             color: 0xffffff,
-            rx: Math.PI / 2.15,
-            ry: 0.18,
-            speedY: 0.15,
-            speedZ: 0.04,
-            yOffset: 5.5,
+            rx: Math.PI / 2.2,
+            ry: 0.22,
+            speedY: 0.16,
+            speedZ: 0.05,
+            yOffset: 8.5,
         },
         {
-            radius: 14.5,
+            radius: 12.2,
             tube: 0.04,
             color: 0xffb8d9,
-            rx: -Math.PI / 2.25,
-            ry: -0.22,
-            speedY: -0.12,
-            speedZ: -0.04,
-            yOffset: 2.5,
+            rx: -Math.PI / 2.3,
+            ry: -0.25,
+            speedY: -0.14,
+            speedZ: -0.05,
+            yOffset: -1.5,
+        },
+        {
+            radius: 14.2,
+            tube: 0.04,
+            color: 0xb8e0ff,
+            rx: Math.PI / 2.05,
+            ry: 0.1,
+            speedY: 0.1,
+            speedZ: 0.03,
+            yOffset: -9.5,
         },
     ];
     for (const spec of ringSpecs) {
@@ -868,7 +726,7 @@ function createCottonCandyCumulonimbusTower() {
         });
     }
 
-    // 6. 雲の正面に溶け込む「夢の出発ポータル扉」
+    // 5. 雲の塔の正面に溶け込む「夢の出発ポータル扉」
     const roseGoldMat = new THREE.MeshStandardMaterial({
         color: 0xf4a4c6,
         emissive: 0xffb8d9,
@@ -877,28 +735,28 @@ function createCottonCandyCumulonimbusTower() {
         metalness: 0.4,
     });
 
-    const gateZ = 10.5;
-    const gateY = 2.0;
+    const gateZ = 6.8;
+    const gateY = -1.5;
 
     const gateFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(3.6, 4.6, 0.75),
+        new THREE.BoxGeometry(3.6, 4.8, 0.8),
         roseGoldMat,
     );
     gateFrame.position.set(0, gateY, gateZ);
     towerGroup.add(gateFrame);
 
     const portalInner = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.7, 3.9),
+        new THREE.PlaneGeometry(2.7, 4.0),
         new THREE.MeshBasicMaterial({ color: 0xffffff }),
     );
-    portalInner.position.set(0, gateY, gateZ + 0.4);
+    portalInner.position.set(0, gateY, gateZ + 0.42);
     towerGroup.add(portalInner);
 
     doorLight = new THREE.PointLight(0xffb6d9, 0, 22);
     doorLight.position.set(0, gateY, gateZ + 1.6);
     towerGroup.add(doorLight);
 
-    const doorGeo = new THREE.BoxGeometry(1.36, 3.9, 0.2);
+    const doorGeo = new THREE.BoxGeometry(1.36, 4.0, 0.2);
     const doorMat = new THREE.MeshStandardMaterial({
         color: 0xfff5fa,
         emissive: 0xffd2e6,
@@ -907,11 +765,11 @@ function createCottonCandyCumulonimbusTower() {
     });
 
     leftDoor = new THREE.Mesh(doorGeo, doorMat);
-    leftDoor.position.set(-0.68, gateY, gateZ + 0.5);
+    leftDoor.position.set(-0.68, gateY, gateZ + 0.52);
     towerGroup.add(leftDoor);
 
     rightDoor = new THREE.Mesh(doorGeo, doorMat);
-    rightDoor.position.set(0.68, gateY, gateZ + 0.5);
+    rightDoor.position.set(0.68, gateY, gateZ + 0.52);
     towerGroup.add(rightDoor);
 }
 
@@ -1393,7 +1251,7 @@ function spawnCloudFromTowerDoor(
         isMine,
         palette,
     );
-    wrapper.position.set(0, 2.0, 10.5);
+    wrapper.position.set(0, -1.5, 6.8);
     wrapper.scale.setScalar(0.18);
     scene.add(wrapper);
 
@@ -1402,7 +1260,7 @@ function spawnCloudFromTowerDoor(
         : Math.floor(Math.random() * dreamClusters.length);
     const spreadAngle = (Math.random() - 0.5) * Math.PI * 0.85;
     const targetDist = 25 + Math.random() * 18;
-    const targetHeight = 2.0 + (Math.random() - 0.35) * 10.0;
+    const targetHeight = -1.5 + (Math.random() - 0.35) * 10.0;
 
     const targetPos = new THREE.Vector3(
         Math.sin(spreadAngle) * targetDist,
@@ -1515,30 +1373,19 @@ function animate() {
         outerGridLines.rotation.y = -elapsed * 0.01;
     }
 
-    // 綿あめ積乱雲全体のふわふわ浮遊
     if (towerGroup) {
         towerGroup.position.y = Math.sin(elapsed * 0.7) * 0.75;
     }
 
-    // 雲パフ1つ1つの呼吸するような微細なふくらみ
     for (let i = 0; i < towerPuffSprites.length; i++) {
         const p = towerPuffSprites[i];
         const pulse = 1.0 + Math.sin(elapsed * p.speed + p.phase) * 0.035;
         p.sprite.scale.set(p.baseScaleX * pulse, p.baseScaleY * pulse, 1);
     }
 
-    // シャンデリア（星と蝶の飾り）のゆらゆら揺れ
-    for (let i = 0; i < towerHangingStrands.length; i++) {
-        const s = towerHangingStrands[i];
-        s.group.rotation.z = Math.sin(elapsed * s.swaySpeed + s.phase) * 0.055;
-        s.group.rotation.x =
-            Math.cos(elapsed * s.swaySpeed * 0.8 + s.phase) * 0.04;
-    }
-
-    // 十字キラめきの明滅
     if (towerSparklePoints) {
         towerSparklePoints.material.opacity =
-            0.65 + Math.sin(elapsed * 2.6) * 0.3;
+            0.6 + Math.sin(elapsed * 2.4) * 0.25;
     }
 
     for (let i = 0; i < towerOrbitalRings.length; i++) {
@@ -1573,10 +1420,10 @@ function animate() {
     } else {
         camera.position.set(
             Math.sin(elapsed * 0.18) * 5.0,
-            4.5 + Math.cos(elapsed * 0.24) * 1.4,
+            6.5 + Math.cos(elapsed * 0.24) * 1.4,
             52.0,
         );
-        camera.lookAt(0, 1.5, 0);
+        camera.lookAt(0, 4.0, 0);
     }
 
     renderer.render(scene, camera);
@@ -1596,7 +1443,7 @@ function updateCloudAvatars(delta, elapsed) {
             const t = Math.min(a.emergeProgress, 1);
             const ease = 1 - Math.pow(1 - t, 3);
 
-            const startPos = new THREE.Vector3(0, 2.0, 10.5);
+            const startPos = new THREE.Vector3(0, -1.5, 6.8);
             a.mesh.position.lerpVectors(startPos, a.targetPos, ease);
             a.mesh.position.y += Math.sin(t * Math.PI) * 2.2;
 
