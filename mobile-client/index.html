@@ -11,27 +11,25 @@
     </head>
     <body>
         <main class="mirea-screen">
+            <!-- 背景の極細グリッド＋交点ドット -->
             <div class="mirea-grid-bg" aria-hidden="true"></div>
 
+            <!-- iOS Safari でも確実に開くファイル入力 -->
             <input
                 type="file"
                 id="dream-photo-input"
                 accept="image/*"
-                style="
-                    position: fixed;
-                    width: 1px;
-                    height: 1px;
-                    opacity: 0;
-                    pointer-events: none;
-                "
+                class="visually-hidden-input"
             />
 
             <div class="upload-stage">
+                <!-- 中央の白い角丸カード -->
                 <section class="upload-card" aria-label="写真アップロード">
-                    <h1 class="upload-card__title">
+                    <h1 class="upload-card__title" id="upload-title">
                         ファイルを選択してください
                     </h1>
 
+                    <!-- 破線の雲ボタン -->
                     <label
                         for="dream-photo-input"
                         class="upload-card__cloud-btn"
@@ -55,6 +53,7 @@
                         </svg>
                     </label>
 
+                    <!-- ファイルを見る / 変更ボタン -->
                     <label
                         for="dream-photo-input"
                         class="upload-card__action-btn"
@@ -64,21 +63,35 @@
                     </label>
                 </section>
 
-                <div class="avatar-slot-wrap">
-                    <label
-                        for="dream-photo-input"
-                        class="avatar-slot"
-                        id="avatar-slot"
-                        aria-label="選択した画像のプレビュー枠"
-                    >
-                        <img
-                            id="avatar-preview-img"
-                            class="avatar-slot__img"
-                            src=""
-                            alt="選択された夢の写真"
-                        />
-                    </label>
+                <!-- 下の丸枠（選択した画像が収まり、そのまま上スワイプで空へ放てるスロット） -->
+                <div class="avatar-slot-wrap is-disabled" id="swipe-stage">
+                    <div class="avatar-slot-recess">
+                        <label
+                            for="dream-photo-input"
+                            class="avatar-slot"
+                            id="swipe-orb"
+                            aria-label="選択した画像のプレビュー枠"
+                        >
+                            <img
+                                id="swipe-orb-img"
+                                class="avatar-slot__img"
+                                src=""
+                                alt="選択された夢の写真"
+                            />
+                        </label>
+                    </div>
+                    <p class="avatar-slot-guide" id="swipe-guide-text"></p>
                 </div>
+            </div>
+
+            <!-- Firebase 送信中オーバーレイ -->
+            <div
+                class="sending-overlay"
+                id="sending-overlay"
+                aria-live="polite"
+            >
+                <div class="sending-overlay__spinner"></div>
+                <p class="sending-overlay__text">夢を空へ放っています...</p>
             </div>
         </main>
 
