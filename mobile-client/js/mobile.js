@@ -248,7 +248,6 @@ function setupSwipeGesture() {
         }
     };
 
-    // スワイプ操作時は label のクリック（ファイル再選択）が誤爆しないよう制御
     orb.addEventListener("click", (e) => {
         if (hasMoved) {
             e.preventDefault();
