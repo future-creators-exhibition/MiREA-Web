@@ -11,22 +11,29 @@
     </head>
     <body>
         <main class="mirea-screen">
-            <!-- 背景の極細グリッド＋交点ドット -->
             <div class="mirea-grid-bg" aria-hidden="true"></div>
 
-            <!-- 隠しファイル入力 -->
-            <input type="file" id="dream-photo-input" accept="image/*" hidden />
+            <input
+                type="file"
+                id="dream-photo-input"
+                accept="image/*"
+                style="
+                    position: fixed;
+                    width: 1px;
+                    height: 1px;
+                    opacity: 0;
+                    pointer-events: none;
+                "
+            />
 
             <div class="upload-stage">
-                <!-- 中央の白い角丸カード -->
                 <section class="upload-card" aria-label="写真アップロード">
                     <h1 class="upload-card__title">
                         ファイルを選択してください
                     </h1>
 
-                    <!-- 破線の雲ボタン -->
-                    <button
-                        type="button"
+                    <label
+                        for="dream-photo-input"
                         class="upload-card__cloud-btn"
                         id="btn-cloud-pick"
                         aria-label="雲をタップして写真を選択"
@@ -46,22 +53,20 @@
                                 stroke-dasharray="7 8"
                             />
                         </svg>
-                    </button>
+                    </label>
 
-                    <!-- ファイルを見る / 次へボタン -->
-                    <button
-                        type="button"
+                    <label
+                        for="dream-photo-input"
                         class="upload-card__action-btn"
                         id="btn-file-action"
                     >
                         ファイルを見る
-                    </button>
+                    </label>
                 </section>
 
-                <!-- 下の丸枠（選択した画像がアイコンとして収まるスロット） -->
                 <div class="avatar-slot-wrap">
-                    <button
-                        type="button"
+                    <label
+                        for="dream-photo-input"
                         class="avatar-slot"
                         id="avatar-slot"
                         aria-label="選択した画像のプレビュー枠"
@@ -72,7 +77,7 @@
                             src=""
                             alt="選択された夢の写真"
                         />
-                    </button>
+                    </label>
                 </div>
             </div>
         </main>

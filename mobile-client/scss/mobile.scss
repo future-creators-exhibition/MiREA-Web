@@ -24,7 +24,6 @@ body {
     justify-content: center;
     overflow: hidden;
 
-    // 背景の極細グリッド＋交点ドット
     .mirea-grid-bg {
         position: absolute;
         inset: 0;
@@ -58,7 +57,6 @@ body {
         align-items: center;
         transform: translateY(2.4rem);
 
-        // 中央の白い角丸カード
         .upload-card {
             width: 100%;
             max-width: 28.4rem;
@@ -80,11 +78,7 @@ body {
                 text-align: center;
             }
 
-            // 破線の雲ボタン
             &__cloud-btn {
-                appearance: none;
-                border: none;
-                background: transparent;
                 padding: 0.4rem;
                 margin: 0 0 2.6rem;
                 cursor: pointer;
@@ -116,10 +110,10 @@ body {
                 }
             }
 
-            // ピル型アクションボタン
             &__action-btn {
-                appearance: none;
-                border: none;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
                 background-color: #b4b4c6;
                 color: #ffffff;
                 font-size: 1.35rem;
@@ -128,6 +122,7 @@ body {
                 padding: 1.05rem 3.4rem;
                 border-radius: 999px;
                 cursor: pointer;
+                user-select: none;
                 transition:
                     background-color 0.25s ease,
                     transform 0.18s ease,
@@ -148,7 +143,6 @@ body {
             }
         }
 
-        // 下のくぼんだ丸枠スロット
         .avatar-slot-wrap {
             margin-top: 4.8rem;
             display: flex;
@@ -156,9 +150,6 @@ body {
             justify-content: center;
 
             .avatar-slot {
-                appearance: none;
-                border: none;
-                padding: 0;
                 position: relative;
                 width: 11.4rem;
                 height: 11.4rem;
@@ -198,7 +189,6 @@ body {
                         transform: scale(1);
                     }
 
-                    // 画像が入った後もくぼみの縁影を上に重ねて「枠に収まっている感」を保つ
                     &::after {
                         content: "";
                         position: absolute;

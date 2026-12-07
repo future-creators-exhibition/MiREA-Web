@@ -66,11 +66,6 @@ body {
   text-align: center;
 }
 .mirea-screen .upload-stage .upload-card__cloud-btn {
-  -webkit-appearance: none;
-     -moz-appearance: none;
-          appearance: none;
-  border: none;
-  background: transparent;
   padding: 0.4rem;
   margin: 0 0 2.6rem;
   cursor: pointer;
@@ -94,10 +89,9 @@ body {
   transition: stroke 0.25s ease;
 }
 .mirea-screen .upload-stage .upload-card__action-btn {
-  -webkit-appearance: none;
-     -moz-appearance: none;
-          appearance: none;
-  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background-color: #b4b4c6;
   color: #ffffff;
   font-size: 1.35rem;
@@ -106,6 +100,9 @@ body {
   padding: 1.05rem 3.4rem;
   border-radius: 999px;
   cursor: pointer;
+  -webkit-user-select: none;
+     -moz-user-select: none;
+          user-select: none;
   transition: background-color 0.25s ease, transform 0.18s ease, box-shadow 0.25s ease;
 }
 .mirea-screen .upload-stage .upload-card__action-btn:active {
@@ -122,11 +119,6 @@ body {
   justify-content: center;
 }
 .mirea-screen .upload-stage .avatar-slot-wrap .avatar-slot {
-  -webkit-appearance: none;
-     -moz-appearance: none;
-          appearance: none;
-  border: none;
-  padding: 0;
   position: relative;
   width: 11.4rem;
   height: 11.4rem;
