@@ -2,65 +2,81 @@
 <html lang="ja">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>MiREA - あなたの夢を放つ</title>
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+        />
+        <title>MiReA - 写真を選択</title>
         <link rel="stylesheet" href="scss/mobile.css" />
     </head>
     <body>
-        <main class="mobile-app">
-            <header class="app-header">
-                <div class="app-header__logo">MiREA</div>
-                <p class="app-header__sub">視えない夢が見える世界</p>
-            </header>
+        <main class="mirea-screen">
+            <!-- 背景の極細グリッド＋交点ドット -->
+            <div class="mirea-grid-bg" aria-hidden="true"></div>
 
-            <section class="card-box">
-                <h1 class="card-box__title">あなたの夢の断片を選ぶ</h1>
-                <p class="card-box__desc">
-                    写真フォルダから1枚選ぶと、その色と記憶をまとった<br />あなただけの「夢雲」が生まれます。
-                </p>
+            <!-- 隠しファイル入力 -->
+            <input type="file" id="dream-photo-input" accept="image/*" hidden />
 
-                <label class="photo-picker" for="photo-input">
-                    <input
-                        id="photo-input"
-                        type="file"
-                        accept="image/*"
-                        hidden
-                    />
-                    <div
-                        id="photo-placeholder"
-                        class="photo-picker__placeholder"
+            <div class="upload-stage">
+                <!-- 中央の白い角丸カード -->
+                <section class="upload-card" aria-label="写真アップロード">
+                    <h1 class="upload-card__title">
+                        ファイルを選択してください
+                    </h1>
+
+                    <!-- 破線の雲ボタン -->
+                    <button
+                        type="button"
+                        class="upload-card__cloud-btn"
+                        id="btn-cloud-pick"
+                        aria-label="雲をタップして写真を選択"
                     >
-                        <span class="photo-picker__icon">☁</span>
-                        <span class="photo-picker__label"
-                            >タップして写真を選ぶ</span
+                        <svg
+                            class="upload-card__cloud-svg"
+                            viewBox="0 0 180 120"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
                         >
-                    </div>
-                    <img
-                        id="photo-preview"
-                        class="photo-picker__preview"
-                        alt="選択した画像"
-                    />
-                </label>
+                            <path
+                                d="M46 102H136C155.882 102 172 85.8823 172 66C172 47.4052 157.902 32.1048 139.805 30.2015C133.921 15.9844 119.904 6 103.5 6C83.1731 6 66.4329 21.309 64.2528 41.0281C61.3324 39.7235 58.1003 39 54.7 39C42.1631 39 32 49.1631 32 61.7C32 62.6621 32.0598 63.6102 32.176 64.5407C20.5305 68.1874 12 79.0865 12 92C12 97.5228 16.4772 102 22 102H46Z"
+                                stroke="#C5C4CE"
+                                stroke-width="3.2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                stroke-dasharray="7 8"
+                            />
+                        </svg>
+                    </button>
 
-                <div id="swipe-stage" class="swipe-stage is-disabled">
-                    <div class="swipe-stage__guide">
-                        <span class="swipe-stage__arrows">▲ ▲ ▲</span>
-                        <span id="swipe-guide-text"
-                            >写真を選ぶとスワイプで放てます</span
-                        >
-                    </div>
-                    <div id="swipe-orb" class="swipe-orb">
-                        <img id="swipe-orb-img" class="swipe-orb__img" alt="" />
-                    </div>
-                </div>
+                    <!-- ファイルを見る / 次へボタン -->
+                    <button
+                        type="button"
+                        class="upload-card__action-btn"
+                        id="btn-file-action"
+                    >
+                        ファイルを見る
+                    </button>
+                </section>
 
-                <div id="sending-overlay" class="sending-overlay">
-                    <div class="sending-overlay__spinner"></div>
-                    <p>中央の塔へ夢を送信中...</p>
+                <!-- 下の丸枠（選択した画像がアイコンとして収まるスロット） -->
+                <div class="avatar-slot-wrap">
+                    <button
+                        type="button"
+                        class="avatar-slot"
+                        id="avatar-slot"
+                        aria-label="選択した画像のプレビュー枠"
+                    >
+                        <img
+                            id="avatar-preview-img"
+                            class="avatar-slot__img"
+                            src=""
+                            alt="選択された夢の写真"
+                        />
+                    </button>
                 </div>
-            </section>
+            </div>
         </main>
 
-        <script type="module" src="js/mobile.js"></script>
+        <script type="module" src="mobile.js"></script>
     </body>
 </html>
