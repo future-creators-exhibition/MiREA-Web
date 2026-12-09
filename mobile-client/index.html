@@ -8,6 +8,8 @@
         />
         <title>MiReA - 写真を選択</title>
         <link rel="stylesheet" href="scss/mobile.css" />
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+        <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
     </head>
     <body>
         <main class="mirea-screen">
@@ -22,7 +24,7 @@
                 class="visually-hidden-input"
             />
 
-            <div class="upload-stage">
+            <div class="upload-stage" id="upload-stage">
                 <!-- 中央の白い角丸カード -->
                 <section class="upload-card" aria-label="写真アップロード">
                     <h1 class="upload-card__title">
@@ -84,15 +86,41 @@
                 </div>
             </div>
 
-            <!-- Firebase 送信中オーバーレイ -->
-            <div
-                class="sending-overlay"
+            <!-- MiReAの世界へ出発するローディング画面（cloud.glb＋抽出カラー） -->
+            <section
+                class="journey-overlay"
                 id="sending-overlay"
                 aria-live="polite"
+                aria-label="MiReAの世界へ移動中"
             >
-                <div class="sending-overlay__spinner"></div>
-                <p class="sending-overlay__text">夢を空へ放っています...</p>
-            </div>
+                <!-- 四隅から滲む抽出カラーの淡いオーロラ光 -->
+                <div
+                    class="journey-overlay__glow journey-overlay__glow--top"
+                    id="journey-glow-top"
+                ></div>
+                <div
+                    class="journey-overlay__glow journey-overlay__glow--bottom"
+                    id="journey-glow-bottom"
+                ></div>
+
+                <!-- グリッド背景（透過で重ねて交点ドットを見せる） -->
+                <div class="journey-overlay__grid" aria-hidden="true"></div>
+
+                <!-- テキスト -->
+                <p class="journey-overlay__title">さっそく旅に出ましょう！</p>
+
+                <!-- 3D 雲キャラクター描画キャンバス -->
+                <div
+                    class="journey-overlay__cloud-stage"
+                    id="journey-cloud-stage"
+                >
+                    <canvas id="journey-cloud-canvas"></canvas>
+                    <div
+                        class="journey-overlay__shadow"
+                        id="journey-cloud-shadow"
+                    ></div>
+                </div>
+            </section>
         </main>
 
         <script type="module" src="js/mobile.js"></script>

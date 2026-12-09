@@ -48,8 +48,29 @@ let preparedColorCss = "#ff8ec2";
 let preparedPaletteHex = [0xff8ec2, 0xc9a6ff, 0xffe49e];
 let isSubmitting = false;
 
+let cloudAnimFrameId = null;
+let cachedCloudTemplate = null;
+
+// バックグラウンドで cloud.glb を事前読み込みしておく
+function preloadCloudModel() {
+    if (typeof THREE === "undefined" || !THREE.GLTFLoader) return;
+    const loader = new THREE.GLTFLoader();
+    loader.load(
+        "../exhibition-monitor/assets/models/cloud.glb",
+        (gltf) => {
+            cachedCloudTemplate = gltf.scene;
+        },
+        undefined,
+        (err) => {
+            console.warn("cloud.glb preload warning:", err);
+        },
+    );
+}
+
 async function init() {
     if (redirectIfAlreadyReleased()) return;
+
+    preloadCloudModel();
 
     try {
         await signInAnonymously(auth);
@@ -264,27 +285,262 @@ function setupSwipeGesture() {
     orb.addEventListener("pointercancel", onUp);
 }
 
+// 抽出した3色パレットで cloud.glb モデルを着色するシェーダーマテリアルを生成
+function createExtractedCloudMaterial(paletteHex) {
+    const cMid = new THREE.Color(paletteHex[0] || 0xff8ec2);
+    const cTop = new THREE.Color(paletteHex[1] || 0xc9a6ff);
+    const cBot = new THREE.Color(paletteHex[2] || 0xffe49e);
+
+    // 外側のコブに落ちる深い陰影色と、中心の明るい発光色
+    const cDeep = cTop.clone().multiplyScalar(0.32);
+    const cCenterGlow = cBot.clone().lerp(new THREE.Color(0xfff59e), 0.5);
+
+    return new THREE.ShaderMaterial({
+        transparent: true,
+        uniforms: {
+            uColorMid: { value: cMid },
+            uColorTop: { value: cTop },
+            uColorBot: { value: cBot },
+            uColorDeep: { value: cDeep },
+            uColorCenter: { value: cCenterGlow },
+        },
+        vertexShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+        fragmentShader: `
+      uniform vec3 uColorMid;
+      uniform vec3 uColorTop;
+      uniform vec3 uColorBot;
+      uniform vec3 uColorDeep;
+      uniform vec3 uColorCenter;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewPos);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+
+        // モデルの座標と法線から場所ごとの色ムラ・陰影を作る
+        float radial = length(vLocalPos.xy);
+        float heightFactor = clamp(vLocalPos.y * 0.5 + 0.5, 0.0, 1.0);
+        float sideFactor = clamp(-vLocalPos.x * 0.45 + 0.5, 0.0, 1.0);
+
+        // ベースの3色グラデーション
+        vec3 gradCol = mix(uColorBot, uColorMid, smoothstep(0.15, 0.65, heightFactor));
+        gradCol = mix(gradCol, uColorTop, smoothstep(0.55, 0.95, heightFactor));
+
+        // 左側や奥まったコブに深い色味のモヤ陰影を入れる
+        float deepMask = smoothstep(0.35, 0.95, radial) * smoothstep(0.25, 0.85, sideFactor);
+        gradCol = mix(gradCol, uColorDeep, deepMask * 0.72);
+
+        // 正面・中央付近をふんわり明るく発光させる
+        float centerHighlight = smoothstep(0.45, 0.96, ndotv) * (1.0 - smoothstep(0.1, 0.85, radial));
+        gradCol = mix(gradCol, uColorCenter, centerHighlight * 0.85);
+
+        // 輪郭（フレネル）を柔らかい白ハローに滲ませてモヤッとさせる
+        float rimSoft = 1.0 - smoothstep(0.12, 0.52, ndotv);
+        vec3 whiteHalo = vec3(0.97, 0.97, 1.0);
+        vec3 finalCol = mix(gradCol, whiteHalo, rimSoft * 0.78);
+
+        float alpha = smoothstep(0.02, 0.28, ndotv);
+        gl_FragColor = vec4(finalCol, mix(0.88, 0.98, alpha));
+      }
+    `,
+    });
+}
+
+// cloud.glb を読み込んで「さっそく旅に出ましょう！」のローディング画面でアニメーション表示
+function startJourneyCloudAnimation(paletteHex) {
+    const canvas = document.getElementById("journey-cloud-canvas");
+    const shadowEl = document.getElementById("journey-cloud-shadow");
+    const glowTop = document.getElementById("journey-glow-top");
+    const glowBottom = document.getElementById("journey-glow-bottom");
+    if (!canvas || typeof THREE === "undefined") return;
+
+    const toHexCss = (num) => `#${(num >>> 0).toString(16).padStart(6, "0")}`;
+    if (glowTop) {
+        glowTop.style.background = `radial-gradient(circle, ${toHexCss(paletteHex[1])}cc 0%, ${toHexCss(paletteHex[0])}55 55%, transparent 80%)`;
+    }
+    if (glowBottom) {
+        glowBottom.style.background = `radial-gradient(circle, ${toHexCss(paletteHex[0])}cc 0%, ${toHexCss(paletteHex[2])}55 55%, transparent 80%)`;
+    }
+
+    const width = 310;
+    const height = 290;
+    const renderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height, false);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
+    camera.position.set(0, 0, 6.8);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+    dirLight.position.set(2, 4, 5);
+    scene.add(ambientLight, dirLight);
+
+    const cloudRoot = new THREE.Group();
+    scene.add(cloudRoot);
+
+    const cloudMaterial = createExtractedCloudMaterial(paletteHex);
+
+    const applyModelToScene = (rawScene) => {
+        const model = rawScene.clone(true);
+
+        // モデルのバウンディングボックスを計算して中央配置＆適切なサイズに自動正規化
+        const box = new THREE.Box3().setFromObject(model);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const targetScale = 2.95 / maxDim;
+
+        model.position.sub(center);
+        model.scale.setScalar(targetScale);
+
+        model.traverse((child) => {
+            if (child.isMesh) {
+                child.material = cloudMaterial;
+            }
+        });
+
+        cloudRoot.add(model);
+    };
+
+    if (cachedCloudTemplate) {
+        applyModelToScene(cachedCloudTemplate);
+    } else if (THREE.GLTFLoader) {
+        const loader = new THREE.GLTFLoader();
+        loader.load(
+            "../exhibition-monitor/assets/models/cloud.glb",
+            (gltf) => {
+                cachedCloudTemplate = gltf.scene;
+                applyModelToScene(gltf.scene);
+            },
+            undefined,
+            (err) => {
+                console.error("cloud.glb load error:", err);
+            },
+        );
+    }
+
+    // 前面の斜めの白い2つの目（glb内に目が含まれていない場合でも確実に見える前面レイヤー）
+    const eyeGroup = new THREE.Group();
+    eyeGroup.position.set(-0.04, 0.22, 1.38);
+    cloudRoot.add(eyeGroup);
+
+    const createSlantedEyeMesh = () => {
+        const shape = new THREE.Shape();
+        shape.absellipse(0, 0, 0.064, 0.29, 0, Math.PI * 2, false, 0);
+        const geo = new THREE.ShapeGeometry(shape, 32);
+        const mat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.98,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.rotation.z = -0.42;
+        return mesh;
+    };
+
+    const leftEye = createSlantedEyeMesh();
+    leftEye.position.set(-0.21, 0.04, 0);
+
+    const rightEye = createSlantedEyeMesh();
+    rightEye.position.set(0.18, -0.02, 0.02);
+
+    eyeGroup.add(leftEye, rightEye);
+
+    const clock = new THREE.Clock();
+
+    const animate = () => {
+        cloudAnimFrameId = requestAnimationFrame(animate);
+        const t = clock.getElapsedTime();
+
+        // ぷわぷわと上下に浮遊・微回転
+        const floatY = Math.sin(t * 2.4) * 0.14;
+        cloudRoot.position.y = floatY;
+        cloudRoot.rotation.z = Math.sin(t * 1.4) * 0.04;
+        cloudRoot.rotation.y = Math.sin(t * 1.1) * 0.1;
+
+        // ときどき可愛く瞬きする
+        const blinkCycle = t % 3.2;
+        const blinkScaleY =
+            blinkCycle > 2.95 && blinkCycle < 3.12
+                ? Math.max(
+                      0.12,
+                      Math.abs(
+                          Math.cos(((blinkCycle - 2.95) / 0.17) * Math.PI),
+                      ),
+                  )
+                : 1;
+        leftEye.scale.y = blinkScaleY;
+        rightEye.scale.y = blinkScaleY;
+
+        // 下の丸い影も浮遊高さに合わせて連動伸縮
+        if (shadowEl) {
+            const shadowScale = 1 - floatY * 0.65;
+            shadowEl.style.transform = `scale(${shadowScale.toFixed(3)})`;
+            shadowEl.style.opacity = (0.85 - floatY * 0.8).toFixed(2);
+        }
+
+        renderer.render(scene, camera);
+    };
+
+    animate();
+}
+
 async function submitDreamToFirebase() {
     if (isSubmitting || redirectIfAlreadyReleased()) return;
     isSubmitting = true;
 
+    const uploadStage = document.getElementById("upload-stage");
     const sendingOverlay = document.getElementById("sending-overlay");
     const swipeStage = document.getElementById("swipe-stage");
 
+    if (uploadStage) uploadStage.classList.add("is-hidden");
     sendingOverlay.classList.add("is-active");
 
+    // cloud.glb を読み込んで抽出した3色パレットで着色・アニメーション開始
+    startJourneyCloudAnimation(preparedPaletteHex);
+
+    const minAnimationDuration = new Promise((resolve) =>
+        setTimeout(resolve, 2800),
+    );
+
     try {
-        const docRef = await addDoc(collection(db, "dreams"), {
-            imageUrl: preparedImageDataUrl,
-            colorHex: preparedHexColor,
-            colorCss: preparedColorCss,
-            paletteHex: preparedPaletteHex,
-            createdAt: serverTimestamp(),
-        });
+        const [docRef] = await Promise.all([
+            addDoc(collection(db, "dreams"), {
+                imageUrl: preparedImageDataUrl,
+                colorHex: preparedHexColor,
+                colorCss: preparedColorCss,
+                paletteHex: preparedPaletteHex,
+                createdAt: serverTimestamp(),
+            }),
+            minAnimationDuration,
+        ]);
+
         swipeStage.classList.add("is-disabled");
 
         localStorage.setItem("mirea_has_released", "true");
         localStorage.setItem("mirea_my_dream_id", docRef.id);
+
+        if (cloudAnimFrameId) cancelAnimationFrame(cloudAnimFrameId);
 
         window.location.replace(
             `../exhibition-monitor/dream_map.html?mode=explore&my=${encodeURIComponent(docRef.id)}`,
@@ -292,7 +548,9 @@ async function submitDreamToFirebase() {
     } catch (err) {
         console.error("保存エラー:", err);
         isSubmitting = false;
+        if (cloudAnimFrameId) cancelAnimationFrame(cloudAnimFrameId);
         sendingOverlay.classList.remove("is-active");
+        if (uploadStage) uploadStage.classList.remove("is-hidden");
         alert("送信に失敗しました。電波状況を確認してもう一度お試しください。");
     }
 }
