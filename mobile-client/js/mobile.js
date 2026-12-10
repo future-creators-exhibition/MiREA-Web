@@ -160,7 +160,7 @@ function initMetaballEngine() {
     }
   `;
 
-    // 動画（5.0秒完結）のコマ送り動作とカラーを忠実に再現したメタボールシェーダー
+    // 1つが3つに分裂 → 1回目(左→真ん中→右に大きくなって戻る) → 2回目(左→真ん中→右に大きくなり小さくならず繋がる)
     const fsSource = `
     precision mediump float;
     varying vec2 vUv;
@@ -175,58 +175,55 @@ function initMetaballEngine() {
       return -(cos(3.14159265 * clamp(x, 0.0, 1.0)) - 1.0) * 0.5;
     }
 
+    // 大きくなって元に戻る山型パルス（0 → 1 → 0）
+    float pulse(float t, float start, float duration) {
+      float u = clamp((t - start) / duration, 0.0, 1.0);
+      return sin(u * 3.14159265);
+    }
+
+    // 大きくなってそのまま維持するステップ（0 → 1）
+    float swellHold(float t, float start, float duration) {
+      return easeInOutSine((t - start) / duration);
+    }
+
     void main() {
       vec2 p = (vUv - 0.5) * vec2(uResolution.x / uResolution.y, 1.0);
       float t = clamp(uTime, 0.0, 5.0);
 
-      // 1) 0.0s〜1.15s: 中央に1つの丸が大きく膨らんで出現
-      float introGrow = easeOutCubic(t / 0.85);
+      // 0.0s〜0.8s: 中央に1つの丸が出現
+      float introGrow = easeOutCubic(t / 0.75);
 
-      // 2) 1.15s〜1.75s: 中央から左右へ3つの独立した丸へ分裂
-      float splitPhase = easeInOutSine((t - 1.15) / 0.60);
+      // 0.8s〜1.4s: 中央の1つから左右へ3つの丸に分裂
+      float splitPhase = easeInOutSine((t - 0.80) / 0.60);
 
-      // 3) 4.65s〜5.0s: 最後に3つの丸がその場で小さく縮んで消える
+      // 4.65s〜5.0s: 最後にすっと消える
       float outroShrink = 1.0 - easeInOutSine((t - 4.65) / 0.35);
 
-      // 基本の位置と半径（分裂後は3つが均等に並ぶ）
-      float baseSpacing = 0.78 * splitPhase;
-      float xL = -baseSpacing;
+      // 基本間隔（分裂後は左右に0.76ずつ離れて3つの丸になる）
+      float baseSpacing = 0.76 * splitPhase;
+      float rBase = mix(0.31, 0.235, splitPhase) * introGrow * outroShrink;
+
+      // 【1回目ウェーブ】1.45s〜3.10s: 左 → 真ん中 → 右 の順に大きくなって元に戻る
+      float w1_L = pulse(t, 1.45, 0.65);
+      float w1_C = pulse(t, 1.95, 0.65);
+      float w1_R = pulse(t, 2.45, 0.65);
+
+      // 【2回目ウェーブ】3.15s〜4.45s: 左 → 真ん中 → 右 の順に大きくなり、小さくならずに繋がったままになる
+      float w2_L = swellHold(t, 3.15, 0.48);
+      float w2_C = swellHold(t, 3.55, 0.48);
+      float w2_R = swellHold(t, 3.95, 0.48);
+
+      // 各丸の半径計算（1回目は山型に膨らんで戻り、2回目は膨らんだまま維持して3つが繋がる）
+      float rL = rBase + (0.095 * w1_L + 0.095 * w2_L) * outroShrink;
+      float rC = rBase + (0.095 * w1_C + 0.100 * w2_C) * outroShrink;
+      float rR = rBase + (0.095 * w1_R + 0.095 * w2_R) * outroShrink;
+
+      // 膨らんだ時に隣の丸と自然に粘性で繋がるようわずかに中心を寄せる
+      float xL = -baseSpacing + 0.06 * w1_L + 0.09 * w2_L;
       float xC = 0.0;
-      float xR = baseSpacing;
+      float xR =  baseSpacing - 0.06 * w1_R - 0.09 * w2_R;
 
-      // 出現時は大きく(0.32)、分裂後は3つがややコンパクト(0.245)になる
-      float rBase = mix(0.32, 0.245, splitPhase) * introGrow * outroShrink;
-      float rL = rBase;
-      float rC = rBase;
-      float rR = rBase;
-
-      // 4) 1.85s〜4.65s: 動画と同じ「左膨張→ウェーブ通過→右膨張→3つ分離→再融合」の有機的ダンス
-      if (t > 1.85 && t < 4.65) {
-        float w = (t - 1.85) / 2.80; // 0.0 -> 1.0
-
-        // 第1波（w: 0.0〜0.38）: 左が大きく膨らみ中央と融合、右が小さく離れる → 波が右へ抜ける
-        float waveA = sin(clamp(w / 0.38, 0.0, 1.0) * 3.14159265);
-        float shiftA = sin(clamp(w / 0.38, 0.0, 1.0) * 6.2831853);
-
-        // 第2波（w: 0.36〜0.72）: 右が大きく膨らみ中央と融合、左が小さく離れる → 3つに戻る
-        float waveB = sin(clamp((w - 0.36) / 0.36, 0.0, 1.0) * 3.14159265);
-        float shiftB = sin(clamp((w - 0.36) / 0.36, 0.0, 1.0) * 6.2831853);
-
-        // 第3波（w: 0.70〜1.00）: 左から右へ再び太く波打ちながら繋がり、最後は3つの独立した丸へ戻る
-        float waveC = sin(clamp((w - 0.70) / 0.30, 0.0, 1.0) * 3.14159265);
-
-        // 半径のダイナミックな膨張・収縮（動画の左大・右小／右大・左小を再現）
-        rL += (0.075 * waveA - 0.045 * waveB + 0.055 * waveC) * outroShrink;
-        rC += (0.032 * waveA + 0.032 * waveB + 0.052 * waveC) * outroShrink;
-        rR += (-0.045 * waveA + 0.075 * waveB + 0.048 * waveC) * outroShrink;
-
-        // 中心座標の引き寄せ＆反発（くっつく時は近づき、離れる時は少し外へ逃げる）
-        xL += (0.08 * shiftA + 0.06 * waveB + 0.11 * waveC);
-        xC += (-0.05 * shiftA + 0.05 * shiftB);
-        xR += (-0.06 * waveA - 0.08 * shiftB - 0.11 * waveC);
-      }
-
-      // 3つのメタボールのポテンシャル場
+      // 3つのメタボールポテンシャル場
       vec2 dL = p - vec2(xL, 0.0);
       vec2 dC = p - vec2(xC, 0.0);
       vec2 dR = p - vec2(xR, 0.0);
@@ -236,13 +233,12 @@ function initMetaballEngine() {
         (rC * rC) / (dot(dC, dC) + 0.0001) +
         (rR * rR) / (dot(dR, dR) + 0.0001);
 
-      // 動画と同じく「出現時と3つ整列時は独立した真円、近づいた時だけ水滴のように繋がる」しきい値
       float alpha = smoothstep(0.97, 1.05, field);
       if (alpha <= 0.001) {
         discard;
       }
 
-      // 動画と一致する左の青紫(#8b6ce8)〜中央のライラック(#b570dc)〜右のピンク(#de76c4)グラデーション
+      // 左（青紫 #8b6ce8）〜中央（ライラック #b570dc）〜右（ピンク #de76c4）の滑らかなグラデーション
       float gx = clamp((p.x + 1.05) / 2.10, 0.0, 1.0);
       vec3 colLeft  = vec3(0.545, 0.424, 0.910);
       vec3 colMid   = vec3(0.710, 0.439, 0.863);
@@ -287,7 +283,6 @@ function initMetaballEngine() {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-    // ダミー1フレーム描画でGPUパイプラインを事前ウォームアップ（開始直後のラグをゼロ化）
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform1f(uTimeLoc, 0.0);
@@ -963,7 +958,6 @@ async function enterMireaWorldWithLoading() {
     cloudReleaseStage.classList.add("is-launched");
 
     setTimeout(() => {
-        // 裏側で動いていた3D雲の描画ループを停止し、GPUをローディング描画に集中させてラグを完全解消
         if (sharedWebGL?.animFrameId) {
             cancelAnimationFrame(sharedWebGL.animFrameId);
             sharedWebGL.animFrameId = null;
