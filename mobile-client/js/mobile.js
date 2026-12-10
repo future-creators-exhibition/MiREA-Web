@@ -131,7 +131,7 @@ function initThreeEngine() {
     ensureCloudModelLoaded();
 }
 
-// ローディング用メタボールWebGLを事前初期化（初回表示時のシェーダーコンパイルラグを防止）
+// ローディング用メタボールWebGLを事前初期化
 function initMetaballEngine() {
     const canvas = document.getElementById("metaball-loader-canvas");
     if (!canvas) return;
@@ -160,7 +160,7 @@ function initMetaballEngine() {
     }
   `;
 
-    // 1つが3つに分裂 → 1回目(左→真ん中→右に大きくなって戻る) → 2回目(左→真ん中→右に大きくなり小さくならず繋がる)
+    // 1つが3つに分裂 → 1回目(左→真ん中→右に大きくなって戻る) → 2回目(左→真ん中→右に大きくなり繋がる) → 最後は3つの独立した丸に戻る
     const fsSource = `
     precision mediump float;
     varying vec2 vUv;
@@ -171,75 +171,66 @@ function initMetaballEngine() {
       return 1.0 - pow(1.0 - clamp(x, 0.0, 1.0), 3.0);
     }
 
-    float easeInOutSine(float x) {
-      return -(cos(3.14159265 * clamp(x, 0.0, 1.0)) - 1.0) * 0.5;
+    float easeInOutCubic(float x) {
+      x = clamp(x, 0.0, 1.0);
+      return x < 0.5 ? 4.0 * x * x * x : 1.0 - pow(-2.0 * x + 2.0, 3.0) / 2.0;
     }
 
-    // 大きくなって元に戻る山型パルス（0 → 1 → 0）
-    float pulse(float t, float start, float duration) {
+    // なめらかに膨らんで元の大きさに戻るベルカーブ（0 → 1 → 0）
+    float smoothBell(float t, float start, float duration) {
       float u = clamp((t - start) / duration, 0.0, 1.0);
-      return sin(u * 3.14159265);
-    }
-
-    // 大きくなってそのまま維持するステップ（0 → 1）
-    float swellHold(float t, float start, float duration) {
-      return easeInOutSine((t - start) / duration);
+      float s = sin(u * 3.14159265);
+      return s * s;
     }
 
     void main() {
       vec2 p = (vUv - 0.5) * vec2(uResolution.x / uResolution.y, 1.0);
       float t = clamp(uTime, 0.0, 5.0);
 
-      // 0.0s〜0.8s: 中央に1つの丸が出現
-      float introGrow = easeOutCubic(t / 0.75);
+      // 1) 0.0s〜0.75s: 中央に1つの丸がぽわっと出現
+      float introGrow = easeOutCubic(t / 0.70);
 
-      // 0.8s〜1.4s: 中央の1つから左右へ3つの丸に分裂
-      float splitPhase = easeInOutSine((t - 0.80) / 0.60);
+      // 2) 0.75s〜1.35s: 中央の1つが3つの独立した丸へ分裂
+      float splitPhase = easeInOutCubic((t - 0.75) / 0.60);
 
-      // 4.65s〜5.0s: 最後にすっと消える
-      float outroShrink = 1.0 - easeInOutSine((t - 4.65) / 0.35);
+      // 3つの丸の定位置と基本半径（分裂後は互いに完全に独立した3つの真円）
+      float spacing = 0.76 * splitPhase;
+      float rBase = mix(0.30, 0.23, splitPhase) * introGrow;
 
-      // 基本間隔（分裂後は左右に0.76ずつ離れて3つの丸になる）
-      float baseSpacing = 0.76 * splitPhase;
-      float rBase = mix(0.31, 0.235, splitPhase) * introGrow * outroShrink;
+      // 3) 【1回目】1.40s〜2.90s: 左 → 真ん中 → 右 の順にふんわり大きくなって元に戻る
+      float w1_L = smoothBell(t, 1.40, 0.72);
+      float w1_C = smoothBell(t, 1.76, 0.72);
+      float w1_R = smoothBell(t, 2.12, 0.72);
 
-      // 【1回目ウェーブ】1.45s〜3.10s: 左 → 真ん中 → 右 の順に大きくなって元に戻る
-      float w1_L = pulse(t, 1.45, 0.65);
-      float w1_C = pulse(t, 1.95, 0.65);
-      float w1_R = pulse(t, 2.45, 0.65);
+      // 4) 【2回目】2.95s〜4.75s: 左 → 真ん中 → 右 の順に大きくなり、小さくならずに繋がったあと、最後は3つの独立した丸に戻る
+      float releasePhase = easeInOutCubic((t - 4.25) / 0.50); // 4.25s〜4.75s で同時に元のサイズへ戻る
+      float w2_L = easeInOutCubic((t - 2.95) / 0.42) * (1.0 - releasePhase);
+      float w2_C = easeInOutCubic((t - 3.30) / 0.42) * (1.0 - releasePhase);
+      float w2_R = easeInOutCubic((t - 3.65) / 0.42) * (1.0 - releasePhase);
 
-      // 【2回目ウェーブ】3.15s〜4.45s: 左 → 真ん中 → 右 の順に大きくなり、小さくならずに繋がったままになる
-      float w2_L = swellHold(t, 3.15, 0.48);
-      float w2_C = swellHold(t, 3.55, 0.48);
-      float w2_R = swellHold(t, 3.95, 0.48);
+      // 膨らみ量は上品で自然な粘性ブリッジができる程度（+0.058）に設定
+      float swell = 0.058;
+      float rL = rBase + swell * (w1_L + w2_L);
+      float rC = rBase + swell * (w1_C + w2_C);
+      float rR = rBase + swell * (w1_R + w2_R);
 
-      // 各丸の半径計算（1回目は山型に膨らんで戻り、2回目は膨らんだまま維持して3つが繋がる）
-      float rL = rBase + (0.095 * w1_L + 0.095 * w2_L) * outroShrink;
-      float rC = rBase + (0.095 * w1_C + 0.100 * w2_C) * outroShrink;
-      float rR = rBase + (0.095 * w1_R + 0.095 * w2_R) * outroShrink;
-
-      // 膨らんだ時に隣の丸と自然に粘性で繋がるようわずかに中心を寄せる
-      float xL = -baseSpacing + 0.06 * w1_L + 0.09 * w2_L;
-      float xC = 0.0;
-      float xR =  baseSpacing - 0.06 * w1_R - 0.09 * w2_R;
-
-      // 3つのメタボールポテンシャル場
-      vec2 dL = p - vec2(xL, 0.0);
-      vec2 dC = p - vec2(xC, 0.0);
-      vec2 dR = p - vec2(xR, 0.0);
+      // 座標はブレないように定位置を保ち、膨張だけで水滴のように自然に繋がる
+      vec2 dL = p - vec2(-spacing, 0.0);
+      vec2 dC = p - vec2(0.0, 0.0);
+      vec2 dR = p - vec2(spacing, 0.0);
 
       float field =
         (rL * rL) / (dot(dL, dL) + 0.0001) +
         (rC * rC) / (dot(dC, dC) + 0.0001) +
         (rR * rR) / (dot(dR, dR) + 0.0001);
 
-      float alpha = smoothstep(0.97, 1.05, field);
+      float alpha = smoothstep(0.97, 1.04, field);
       if (alpha <= 0.001) {
         discard;
       }
 
       // 左（青紫 #8b6ce8）〜中央（ライラック #b570dc）〜右（ピンク #de76c4）の滑らかなグラデーション
-      float gx = clamp((p.x + 1.05) / 2.10, 0.0, 1.0);
+      float gx = clamp((p.x + 1.02) / 2.04, 0.0, 1.0);
       vec3 colLeft  = vec3(0.545, 0.424, 0.910);
       vec3 colMid   = vec3(0.710, 0.439, 0.863);
       vec3 colRight = vec3(0.871, 0.463, 0.769);
