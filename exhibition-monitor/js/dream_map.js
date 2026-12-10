@@ -76,8 +76,6 @@ let bannerTimeoutId = null;
 let activeTab = "mirea"; // "mirea" | "yumet"
 let collectedDreams = []; // 最大10件 [{ id, imageUrl, colorCss }]
 let favoriteDreamIds = new Set();
-const prevMyAvatarPos = new THREE.Vector3();
-let hasPrevMyAvatarPos = false;
 
 const CHAT_SYMBOLS = ["♡", "♪", "✦", "✧", "☁"];
 
@@ -153,7 +151,7 @@ async function init() {
     controls.rotateSpeed = 0.75;
     controls.maxPolarAngle = Math.PI * 0.85;
     controls.minPolarAngle = Math.PI * 0.15;
-    controls.minDistance = 12;
+    controls.minDistance = 22;
     controls.maxDistance = 195;
     controls.target.set(0, 2.0, 0);
 
@@ -1166,6 +1164,7 @@ function createColoredCloudInstance(
         wrapper.add(eyeGroup);
     }
 
+    let myRing = null;
     if (isMine) {
         const ringGeo = new THREE.RingGeometry(2.35, 2.8, 36);
         const ringMat = new THREE.MeshBasicMaterial({
@@ -1174,7 +1173,7 @@ function createColoredCloudInstance(
             transparent: true,
             opacity: 0.88,
         });
-        const myRing = new THREE.Mesh(ringGeo, ringMat);
+        myRing = new THREE.Mesh(ringGeo, ringMat);
         myRing.rotation.x = -Math.PI / 2;
         myRing.position.y = -1.85;
         wrapper.add(myRing);
@@ -1192,7 +1191,7 @@ function createColoredCloudInstance(
     bubbleSprite.visible = false;
     wrapper.add(bubbleSprite);
 
-    return { wrapper, bubbleSprite };
+    return { wrapper, bubbleSprite, myRing };
 }
 
 function createSoftGlowSprite(threeColor) {
@@ -1300,17 +1299,19 @@ function spawnInitialClouds() {
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
         const posY = cluster.y + (Math.random() - 0.5) * 4.5;
 
-        const { wrapper, bubbleSprite } = createColoredCloudInstance(
+        const { wrapper, bubbleSprite, myRing } = createColoredCloudInstance(
             pal[0],
             false,
             pal,
         );
         wrapper.position.set(posX, posY, posZ);
+        wrapper.visible = activeTab === "mirea";
         scene.add(wrapper);
 
         cloudAvatars.push({
             mesh: wrapper,
             bubbleSprite,
+            myRing,
             dreamMeta: null,
             isMine: false,
             state: "FLOATING",
@@ -1339,17 +1340,19 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
     const posZ = cluster.z + Math.sin(localAngle) * localDist;
     const posY = cluster.y + (Math.random() - 0.5) * 3.0;
 
-    const { wrapper, bubbleSprite } = createColoredCloudInstance(
+    const { wrapper, bubbleSprite, myRing } = createColoredCloudInstance(
         dreamMeta.colorHex,
         isMine,
         dreamMeta.paletteHex,
     );
     wrapper.position.set(posX, posY, posZ);
+    wrapper.visible = isMine || activeTab === "mirea";
     scene.add(wrapper);
 
     const avatarObj = {
         mesh: wrapper,
         bubbleSprite,
+        myRing,
         dreamMeta,
         isMine,
         state: "FLOATING",
@@ -1381,7 +1384,7 @@ function spawnCloudFromUfoBottom(
     const palette = dreamMeta
         ? dreamMeta.paletteHex
         : buildFallbackPalette(tintHexColor);
-    const { wrapper, bubbleSprite } = createColoredCloudInstance(
+    const { wrapper, bubbleSprite, myRing } = createColoredCloudInstance(
         tintHexColor,
         isMine,
         palette,
@@ -1390,6 +1393,7 @@ function spawnCloudFromUfoBottom(
     const ufoBaseY = ufoGroup ? ufoGroup.position.y : 0;
     wrapper.position.set(0, ufoBaseY - 5.2, 0);
     wrapper.scale.setScalar(0.24);
+    wrapper.visible = isMine || activeTab === "mirea";
     scene.add(wrapper);
 
     const targetClusterIdx = isMine
@@ -1408,6 +1412,7 @@ function spawnCloudFromUfoBottom(
     const avatarObj = {
         mesh: wrapper,
         bubbleSprite,
+        myRing,
         dreamMeta,
         isMine,
         state: "UFO_BEAM_DROP",
@@ -1451,6 +1456,41 @@ function setupExploreUI() {
     boxBackdrop?.addEventListener("click", () => closeBoxSheet());
 }
 
+function applyYumetFocusVisibility(isYumetTab) {
+    // yumetタブ時はUFOや他の雲・接続線を非表示にして自分だけを表示
+    if (ufoGroup) {
+        ufoGroup.visible = !isYumetTab;
+    }
+    if (connectionLinesMesh) {
+        connectionLinesMesh.visible = !isYumetTab;
+    }
+
+    for (let i = 0; i < cloudAvatars.length; i++) {
+        const a = cloudAvatars[i];
+        if (a.isMine) {
+            a.mesh.visible = true;
+            // 他の雲との交流を停止・吹き出しリセット
+            if (isYumetTab) {
+                a.chatTimer = 0;
+                a.chatPartner = null;
+                a.bubbleSprite.visible = false;
+                a.bubbleSprite.scale.set(0.01, 0.01, 1);
+            }
+            if (a.myRing) {
+                a.myRing.visible = !isYumetTab;
+            }
+        } else {
+            a.mesh.visible = !isYumetTab;
+            if (isYumetTab) {
+                a.chatTimer = 0;
+                a.chatPartner = null;
+                a.bubbleSprite.visible = false;
+                a.bubbleSprite.scale.set(0.01, 0.01, 1);
+            }
+        }
+    }
+}
+
 function switchExploreTab(tabName) {
     if (activeTab === tabName) return;
     activeTab = tabName;
@@ -1466,7 +1506,10 @@ function switchExploreTab(tabName) {
         tabYumetBtn?.classList.remove("is-active");
         closeBoxSheet();
 
+        applyYumetFocusVisibility(false);
+
         // ミレア全体を見渡せる自由操作に戻す
+        controls.enabled = true;
         controls.touches = {
             ONE: THREE.TOUCH.PAN,
             TWO: THREE.TOUCH.DOLLY_ROTATE,
@@ -1480,32 +1523,25 @@ function switchExploreTab(tabName) {
         controls.maxDistance = 195;
         controls.target.set(0, 2.0, 0);
         camera.position.set(28, 12, 56);
-        hasPrevMyAvatarPos = false;
     } else {
         appEl.classList.remove("is-tab-mirea");
         appEl.classList.add("is-tab-yumet");
         tabMireaBtn?.classList.remove("is-active");
         tabYumetBtn?.classList.add("is-active");
 
-        // 自分のユメットを中心に回転して眺められるように設定
-        controls.touches = {
-            ONE: THREE.TOUCH.ROTATE,
-            TWO: THREE.TOUCH.DOLLY_ROTATE,
-        };
-        controls.mouseButtons = {
-            LEFT: THREE.MOUSE.ROTATE,
-            MIDDLE: THREE.MOUSE.DOLLY,
-            RIGHT: THREE.MOUSE.PAN,
-        };
-        controls.minDistance = 9;
-        controls.maxDistance = 42;
+        applyYumetFocusVisibility(true);
+
+        // ズーム・回転などのカメラ操作をすべて無効化して固定
+        controls.enabled = false;
 
         if (myCloudAvatar) {
+            myCloudAvatar.state = "FLOATING";
+            myCloudAvatar.mesh.scale.setScalar(1.0);
+            myCloudAvatar.mesh.rotation.set(0, 0, 0);
+
             const p = myCloudAvatar.mesh.position;
-            controls.target.copy(p);
-            camera.position.set(p.x + 2.5, p.y + 3.2, p.z + 13.5);
-            prevMyAvatarPos.copy(p);
-            hasPrevMyAvatarPos = true;
+            camera.position.set(p.x, p.y + 0.3, p.z + 11.2);
+            camera.lookAt(p.x, p.y, p.z);
         }
     }
 }
@@ -1543,9 +1579,10 @@ function showCollectBanner() {
     }, 3600);
 }
 
-// ユメットが勝手に他の夢を集めてくる処理（最大10個まで）
+// ユメットが勝手に他の夢を集めてくる処理（mireaモード中のみ・最大10個まで）
 function startAutoCollectWander() {
     setInterval(() => {
+        if (activeTab === "yumet") return;
         if (collectedDreams.length >= MAX_COLLECTED_DREAMS) return;
 
         const existingIds = new Set(collectedDreams.map((d) => d.id));
@@ -1601,7 +1638,6 @@ function renderBoxContents() {
         percentEl.textContent = `${percent}%`;
     }
 
-    // 雲SVG(高さ140)の塗り領域を下からpercent%分だけ引き上げる
     const fillRect = document.getElementById("cloud-meter-fill-rect");
     if (fillRect) {
         const yOffset = 140 - (140 * percent) / 100;
@@ -1726,22 +1762,18 @@ function animate() {
     updateCloudAvatars(delta, elapsed);
 
     if (isExploreMode) {
-        // yumetタブ選択時は自分のユメットの移動に合わせてカメラも追従
         if (activeTab === "yumet" && myCloudAvatar) {
-            const currPos = myCloudAvatar.mesh.position;
-            if (hasPrevMyAvatarPos) {
-                const dx = currPos.x - prevMyAvatarPos.x;
-                const dy = currPos.y - prevMyAvatarPos.y;
-                const dz = currPos.z - prevMyAvatarPos.z;
-                camera.position.x += dx;
-                camera.position.y += dy;
-                camera.position.z += dz;
-            }
-            controls.target.lerp(currPos, 0.25);
-            prevMyAvatarPos.copy(currPos);
-            hasPrevMyAvatarPos = true;
+            // yumetタブ時はカメラ完全固定＆自分のユメットを正面向き＋ふんわり浮遊
+            const p = myCloudAvatar.mesh.position;
+            p.y = myCloudAvatar.baseY + Math.sin(elapsed * 2.0) * 0.28;
+            myCloudAvatar.mesh.rotation.y = Math.sin(elapsed * 1.1) * 0.06;
+            myCloudAvatar.mesh.rotation.z = Math.sin(elapsed * 1.4) * 0.03;
+
+            camera.position.set(p.x, p.y + 0.3, p.z + 11.2);
+            camera.lookAt(p.x, p.y, p.z);
+        } else {
+            controls.update();
         }
-        controls.update();
     } else {
         camera.position.set(
             Math.sin(elapsed * 0.18) * 5.0,
@@ -1759,9 +1791,15 @@ function updateCloudAvatars(delta, elapsed) {
         connectionLinesMesh.geometry.attributes.position.array;
     let lineVertexCount = 0;
     const len = cloudAvatars.length;
+    const isYumetFocus = isExploreMode && activeTab === "yumet";
 
     for (let i = 0; i < len; i++) {
         const a = cloudAvatars[i];
+
+        // yumetタブ選択中は自分のユメットをその場で正面キープし、他の雲との交流を停止
+        if (isYumetFocus && a.isMine) {
+            continue;
+        }
 
         if (a.state === "UFO_BEAM_DROP") {
             a.emergeProgress += delta * 0.42;
@@ -1800,7 +1838,7 @@ function updateCloudAvatars(delta, elapsed) {
 
         const myCluster = dreamClusters[a.clusterIndex];
 
-        if (a.chatTimer > 0 && a.chatPartner) {
+        if (!isYumetFocus && a.chatTimer > 0 && a.chatPartner) {
             a.chatTimer -= delta;
             const dx = a.chatPartner.mesh.position.x - a.mesh.position.x;
             const dz = a.chatPartner.mesh.position.z - a.mesh.position.z;
@@ -1874,45 +1912,47 @@ function updateCloudAvatars(delta, elapsed) {
             a.vz -= a.mesh.position.z * invT * 0.012;
         }
 
-        for (let j = i + 1; j < len; j++) {
-            const b = cloudAvatars[j];
-            if (b.state !== "FLOATING") continue;
+        if (!isYumetFocus) {
+            for (let j = i + 1; j < len; j++) {
+                const b = cloudAvatars[j];
+                if (b.state !== "FLOATING") continue;
 
-            const dx = b.mesh.position.x - a.mesh.position.x;
-            const dy = b.mesh.position.y - a.mesh.position.y;
-            const dz = b.mesh.position.z - a.mesh.position.z;
-            const dSq = dx * dx + dy * dy + dz * dz;
+                const dx = b.mesh.position.x - a.mesh.position.x;
+                const dy = b.mesh.position.y - a.mesh.position.y;
+                const dz = b.mesh.position.z - a.mesh.position.z;
+                const dSq = dx * dx + dy * dy + dz * dz;
 
-            if (dSq < 90.25 && dSq > 0.0001) {
-                const d = Math.sqrt(dSq);
-                if (d < 6.5) {
-                    const push = ((6.5 - d) * 0.0028) / d;
-                    a.vx -= dx * push;
-                    a.vz -= dz * push;
-                    b.vx += dx * push;
-                    b.vz += dz * push;
-                }
+                if (dSq < 90.25 && dSq > 0.0001) {
+                    const d = Math.sqrt(dSq);
+                    if (d < 6.5) {
+                        const push = ((6.5 - d) * 0.0028) / d;
+                        a.vx -= dx * push;
+                        a.vz -= dz * push;
+                        b.vx += dx * push;
+                        b.vz += dz * push;
+                    }
 
-                const involvesMine = a.isMine || b.isMine;
-                const chatChance = involvesMine ? 0.045 : 0.008;
+                    const involvesMine = a.isMine || b.isMine;
+                    const chatChance = involvesMine ? 0.045 : 0.008;
 
-                if (
-                    a.chatTimer <= 0 &&
-                    b.chatTimer <= 0 &&
-                    Math.random() < chatChance
-                ) {
-                    const chatDuration = 3.0 + Math.random() * 2.5;
-                    a.chatTimer = chatDuration;
-                    b.chatTimer = chatDuration;
-                    a.chatPartner = b;
-                    b.chatPartner = a;
+                    if (
+                        a.chatTimer <= 0 &&
+                        b.chatTimer <= 0 &&
+                        Math.random() < chatChance
+                    ) {
+                        const chatDuration = 3.0 + Math.random() * 2.5;
+                        a.chatTimer = chatDuration;
+                        b.chatTimer = chatDuration;
+                        a.chatPartner = b;
+                        b.chatPartner = a;
 
-                    // 自分のユメットがすれ違った相手の夢を勝手に持ち帰る（最大10個）
-                    if (isExploreMode) {
-                        if (a.isMine && b.dreamMeta) {
-                            addCollectedDream(b.dreamMeta, true);
-                        } else if (b.isMine && a.dreamMeta) {
-                            addCollectedDream(a.dreamMeta, true);
+                        // 自分のユメットがすれ違った相手の夢を勝手に持ち帰る（最大10個）
+                        if (isExploreMode) {
+                            if (a.isMine && b.dreamMeta) {
+                                addCollectedDream(b.dreamMeta, true);
+                            } else if (b.isMine && a.dreamMeta) {
+                                addCollectedDream(a.dreamMeta, true);
+                            }
                         }
                     }
                 }
