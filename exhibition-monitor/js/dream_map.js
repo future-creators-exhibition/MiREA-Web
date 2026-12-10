@@ -44,6 +44,13 @@ const CLOUD_BASE_SIZE = 5.0;
 const WORLD_MAX_RADIUS = 165;
 const MAX_COLLECTED_DREAMS = 10;
 
+// 収集スピード設定：3分に1枚（180,000ミリ秒）
+const COLLECT_INTERVAL_MS = 3 * 60 * 1000;
+
+// リセット基準日時：この時刻より前にアップされたテストデータをすべて無視する
+// 今後またリセットしたい時はこの日時文字列を更新してください
+const WORLD_RESET_TIMESTAMP = new Date("2026-12-10T19:00:00+09:00").getTime();
+
 // cloud.glb の正面（目がある方向）をZ+側（カメラ正面）に向けるための90度補正角
 const CLOUD_FRONT_YAW = -Math.PI / 2;
 
@@ -51,8 +58,10 @@ const CLOUD_FRONT_YAW = -Math.PI / 2;
 const YUMET_CAM_OFFSET_Y = 3.8;
 const YUMET_CAM_OFFSET_Z = 16.8;
 
-const STORAGE_COLLECTED_KEY = "mirea_yumet_collected_v1";
-const STORAGE_FAVORITES_KEY = "mirea_yumet_favorites_v1";
+const STORAGE_COLLECTED_KEY = "mirea_yumet_collected_v2";
+const STORAGE_FAVORITES_KEY = "mirea_yumet_favorites_v2";
+const STORAGE_RESET_VERSION_KEY = "mirea_world_reset_version";
+const CURRENT_RESET_VERSION = "2026-12-10-1900";
 
 let scene, camera, renderer, controls;
 let skyUniforms;
@@ -78,6 +87,7 @@ const otherDreamsPool = [];
 const sharedMistUniforms = [];
 let isInitialSnapshotLoaded = false;
 let bannerTimeoutId = null;
+let lastCollectedTime = 0;
 
 // スマホUI・カメラモード状態
 let activeTab = "mirea"; // "mirea" | "yumet"
@@ -87,7 +97,26 @@ let lightboxCurrentDreamId = null;
 
 const CHAT_SYMBOLS = ["♡", "♪", "✦", "✧", "☁"];
 
+function ensureCleanStorageAfterReset() {
+    try {
+        const savedVersion = localStorage.getItem(STORAGE_RESET_VERSION_KEY);
+        if (savedVersion !== CURRENT_RESET_VERSION) {
+            localStorage.removeItem("mirea_yumet_collected_v1");
+            localStorage.removeItem("mirea_yumet_favorites_v1");
+            localStorage.removeItem(STORAGE_COLLECTED_KEY);
+            localStorage.removeItem(STORAGE_FAVORITES_KEY);
+            localStorage.setItem(
+                STORAGE_RESET_VERSION_KEY,
+                CURRENT_RESET_VERSION,
+            );
+        }
+    } catch (e) {
+        console.warn("Storage reset notice:", e);
+    }
+}
+
 function loadSavedBoxState() {
+    ensureCleanStorageAfterReset();
     try {
         const rawList = JSON.parse(
             localStorage.getItem(STORAGE_COLLECTED_KEY) || "[]",
@@ -129,6 +158,20 @@ function saveBoxState() {
     } catch (e) {
         console.warn("Storage save notice:", e);
     }
+}
+
+function getDocTimestampMs(createdAt) {
+    if (!createdAt) return Date.now();
+    if (typeof createdAt.toMillis === "function") {
+        return createdAt.toMillis();
+    }
+    if (typeof createdAt.seconds === "number") {
+        return createdAt.seconds * 1000;
+    }
+    if (typeof createdAt === "number") {
+        return createdAt;
+    }
+    return Date.now();
 }
 
 async function init() {
@@ -232,6 +275,14 @@ async function initFirebaseSync() {
                 knownDocIds.add(docId);
 
                 const data = change.doc.data();
+                const isMine = Boolean(myDreamId && docId === myDreamId);
+
+                // リセット基準日時より前のテストデータは除外する（自分のユメットのみ例外で表示）
+                const docTimeMs = getDocTimestampMs(data.createdAt);
+                if (!isMine && docTimeMs < WORLD_RESET_TIMESTAMP) {
+                    return;
+                }
+
                 const hexColor =
                     typeof data.colorHex === "number"
                         ? data.colorHex
@@ -249,8 +300,6 @@ async function initFirebaseSync() {
                     paletteHex,
                     imageUrl: data.imageUrl || "",
                 };
-
-                const isMine = Boolean(myDreamId && docId === myDreamId);
 
                 if (!isMine && dreamMeta.imageUrl) {
                     otherDreamsPool.push(dreamMeta);
@@ -1559,7 +1608,6 @@ function switchExploreTab(tabName) {
 
         applyYumetFocusVisibility(true);
 
-        // ズーム・回転などのカメラ操作をすべて無効化して固定
         controls.enabled = false;
 
         if (myCloudAvatar) {
@@ -1634,11 +1682,12 @@ function showCollectBanner() {
     }, 3600);
 }
 
-// ユメットが勝手に他の夢を集めてくる処理（mireaモード中のみ・最大10個まで）
+// ユメットが他の夢を持ち帰る処理（3分に1枚ペース・最大10個まで）
 function startAutoCollectWander() {
     setInterval(() => {
         if (activeTab === "yumet") return;
         if (collectedDreams.length >= MAX_COLLECTED_DREAMS) return;
+        if (Date.now() - lastCollectedTime < COLLECT_INTERVAL_MS) return;
 
         const existingIds = new Set(collectedDreams.map((d) => d.id));
         const uncollected = otherDreamsPool.filter(
@@ -1652,7 +1701,7 @@ function startAutoCollectWander() {
         const picked =
             uncollected[Math.floor(Math.random() * uncollected.length)];
         addCollectedDream(picked, true);
-    }, 8500);
+    }, 15000);
 }
 
 function addCollectedDream(meta, notify = true) {
@@ -1660,6 +1709,11 @@ function addCollectedDream(meta, notify = true) {
     if (myDreamId && meta.id === myDreamId) return;
     if (collectedDreams.length >= MAX_COLLECTED_DREAMS) return;
     if (collectedDreams.some((d) => d.id === meta.id)) return;
+
+    // 3分に1枚以上のペースにならないようクールダウンを適用
+    const now = Date.now();
+    if (now - lastCollectedTime < COLLECT_INTERVAL_MS) return;
+    lastCollectedTime = now;
 
     collectedDreams.unshift({
         id: meta.id,
@@ -1826,7 +1880,6 @@ function animate() {
 
     if (isExploreMode) {
         if (activeTab === "yumet" && myCloudAvatar) {
-            // yumetタブ時はカメラ完全固定＆少し離れて俯瞰気味に見下ろすアングル
             const p = myCloudAvatar.mesh.position;
             p.y = myCloudAvatar.baseY + Math.sin(elapsed * 2.0) * 0.28;
             myCloudAvatar.mesh.rotation.y =
