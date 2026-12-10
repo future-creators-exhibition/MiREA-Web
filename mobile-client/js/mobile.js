@@ -393,8 +393,8 @@ function showCloudEmergingFromDepth(paletteHex) {
     const applyModelToScene = (rawScene) => {
         const model = rawScene.clone(true);
 
-        // 90度回転して正面を向かせる（逆向きになる場合は -Math.PI / 2 に変更）
-        model.rotation.y = Math.PI / 2;
+        // 反対側の正面を向くように -Math.PI / 2 に設定
+        model.rotation.y = -Math.PI / 2;
         model.updateMatrixWorld(true);
 
         const box = new THREE.Box3().setFromObject(model);
