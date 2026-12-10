@@ -275,22 +275,29 @@ body {
   color: #464652;
 }
 .mirea-screen .journey-loading__sub {
-  margin: 0 0 1.4rem;
+  margin: 0 0 2.4rem;
   font-size: 1.25rem;
   letter-spacing: 0.06em;
   color: #7c7c92;
 }
-.mirea-screen .journey-loading__metaball-wrap {
-  width: 24rem;
-  height: 8.8rem;
+.mirea-screen .journey-loading__dots {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 0.9rem;
 }
-.mirea-screen .journey-loading__metaball-wrap canvas {
-  width: 24rem;
-  height: 8.8rem;
-  display: block;
+.mirea-screen .journey-loading__dots span {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background-color: #a8a8be;
+  animation: mireaDotPulse 1.4s ease-in-out infinite;
+}
+.mirea-screen .journey-loading__dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.mirea-screen .journey-loading__dots span:nth-child(3) {
+  animation-delay: 0.4s;
 }
 
 @keyframes mireaFloatGuide {
@@ -299,5 +306,15 @@ body {
   }
   50% {
     transform: translateY(-0.5rem);
+  }
+}
+@keyframes mireaDotPulse {
+  0%, 80%, 100% {
+    transform: scale(0.75);
+    opacity: 0.4;
+  }
+  40% {
+    transform: scale(1.15);
+    opacity: 1;
   }
 }/*# sourceMappingURL=mobile.css.map */
