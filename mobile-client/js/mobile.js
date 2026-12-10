@@ -52,6 +52,7 @@ let isCloudReady = false;
 let cachedCloudTemplate = null;
 let cloudLoadPromise = null;
 let sharedWebGL = null;
+let metaballEngine = null;
 let metaballAnimFrameId = null;
 
 // スワイプ追従を3D空間内で60fps補間するための状態値
@@ -130,10 +131,177 @@ function initThreeEngine() {
     ensureCloudModelLoaded();
 }
 
+// ローディング用メタボールWebGLを事前初期化（初回表示時のシェーダーコンパイルラグを防止）
+function initMetaballEngine() {
+    const canvas = document.getElementById("metaball-loader-canvas");
+    if (!canvas) return;
+
+    const width = 240;
+    const height = 88;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+
+    const gl = canvas.getContext("webgl", {
+        alpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        powerPreference: "high-performance",
+    });
+    if (!gl) return;
+
+    const vsSource = `
+    attribute vec2 aPosition;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPosition * 0.5 + 0.5;
+      gl_Position = vec4(aPosition, 0.0, 1.0);
+    }
+  `;
+
+    // 動画（5.0秒完結）のコマ送り動作とカラーを忠実に再現したメタボールシェーダー
+    const fsSource = `
+    precision mediump float;
+    varying vec2 vUv;
+    uniform float uTime;
+    uniform vec2 uResolution;
+
+    float easeOutCubic(float x) {
+      return 1.0 - pow(1.0 - clamp(x, 0.0, 1.0), 3.0);
+    }
+
+    float easeInOutSine(float x) {
+      return -(cos(3.14159265 * clamp(x, 0.0, 1.0)) - 1.0) * 0.5;
+    }
+
+    void main() {
+      vec2 p = (vUv - 0.5) * vec2(uResolution.x / uResolution.y, 1.0);
+      float t = clamp(uTime, 0.0, 5.0);
+
+      // 1) 0.0s〜1.15s: 中央に1つの丸が大きく膨らんで出現
+      float introGrow = easeOutCubic(t / 0.85);
+
+      // 2) 1.15s〜1.75s: 中央から左右へ3つの独立した丸へ分裂
+      float splitPhase = easeInOutSine((t - 1.15) / 0.60);
+
+      // 3) 4.65s〜5.0s: 最後に3つの丸がその場で小さく縮んで消える
+      float outroShrink = 1.0 - easeInOutSine((t - 4.65) / 0.35);
+
+      // 基本の位置と半径（分裂後は3つが均等に並ぶ）
+      float baseSpacing = 0.78 * splitPhase;
+      float xL = -baseSpacing;
+      float xC = 0.0;
+      float xR = baseSpacing;
+
+      // 出現時は大きく(0.32)、分裂後は3つがややコンパクト(0.245)になる
+      float rBase = mix(0.32, 0.245, splitPhase) * introGrow * outroShrink;
+      float rL = rBase;
+      float rC = rBase;
+      float rR = rBase;
+
+      // 4) 1.85s〜4.65s: 動画と同じ「左膨張→ウェーブ通過→右膨張→3つ分離→再融合」の有機的ダンス
+      if (t > 1.85 && t < 4.65) {
+        float w = (t - 1.85) / 2.80; // 0.0 -> 1.0
+
+        // 第1波（w: 0.0〜0.38）: 左が大きく膨らみ中央と融合、右が小さく離れる → 波が右へ抜ける
+        float waveA = sin(clamp(w / 0.38, 0.0, 1.0) * 3.14159265);
+        float shiftA = sin(clamp(w / 0.38, 0.0, 1.0) * 6.2831853);
+
+        // 第2波（w: 0.36〜0.72）: 右が大きく膨らみ中央と融合、左が小さく離れる → 3つに戻る
+        float waveB = sin(clamp((w - 0.36) / 0.36, 0.0, 1.0) * 3.14159265);
+        float shiftB = sin(clamp((w - 0.36) / 0.36, 0.0, 1.0) * 6.2831853);
+
+        // 第3波（w: 0.70〜1.00）: 左から右へ再び太く波打ちながら繋がり、最後は3つの独立した丸へ戻る
+        float waveC = sin(clamp((w - 0.70) / 0.30, 0.0, 1.0) * 3.14159265);
+
+        // 半径のダイナミックな膨張・収縮（動画の左大・右小／右大・左小を再現）
+        rL += (0.075 * waveA - 0.045 * waveB + 0.055 * waveC) * outroShrink;
+        rC += (0.032 * waveA + 0.032 * waveB + 0.052 * waveC) * outroShrink;
+        rR += (-0.045 * waveA + 0.075 * waveB + 0.048 * waveC) * outroShrink;
+
+        // 中心座標の引き寄せ＆反発（くっつく時は近づき、離れる時は少し外へ逃げる）
+        xL += (0.08 * shiftA + 0.06 * waveB + 0.11 * waveC);
+        xC += (-0.05 * shiftA + 0.05 * shiftB);
+        xR += (-0.06 * waveA - 0.08 * shiftB - 0.11 * waveC);
+      }
+
+      // 3つのメタボールのポテンシャル場
+      vec2 dL = p - vec2(xL, 0.0);
+      vec2 dC = p - vec2(xC, 0.0);
+      vec2 dR = p - vec2(xR, 0.0);
+
+      float field =
+        (rL * rL) / (dot(dL, dL) + 0.0001) +
+        (rC * rC) / (dot(dC, dC) + 0.0001) +
+        (rR * rR) / (dot(dR, dR) + 0.0001);
+
+      // 動画と同じく「出現時と3つ整列時は独立した真円、近づいた時だけ水滴のように繋がる」しきい値
+      float alpha = smoothstep(0.97, 1.05, field);
+      if (alpha <= 0.001) {
+        discard;
+      }
+
+      // 動画と一致する左の青紫(#8b6ce8)〜中央のライラック(#b570dc)〜右のピンク(#de76c4)グラデーション
+      float gx = clamp((p.x + 1.05) / 2.10, 0.0, 1.0);
+      vec3 colLeft  = vec3(0.545, 0.424, 0.910);
+      vec3 colMid   = vec3(0.710, 0.439, 0.863);
+      vec3 colRight = vec3(0.871, 0.463, 0.769);
+
+      vec3 col = mix(colLeft, colMid, smoothstep(0.0, 0.52, gx));
+      col = mix(col, colRight, smoothstep(0.48, 1.0, gx));
+
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+
+    const compileShader = (type, src) => {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, src);
+        gl.compileShader(shader);
+        return shader;
+    };
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSource));
+    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSource));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(
+        gl.ARRAY_BUFFER,
+        new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+        gl.STATIC_DRAW,
+    );
+
+    const posLoc = gl.getAttribLocation(prog, "aPosition");
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    const uTimeLoc = gl.getUniformLocation(prog, "uTime");
+    const uResLoc = gl.getUniformLocation(prog, "uResolution");
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    // ダミー1フレーム描画でGPUパイプラインを事前ウォームアップ（開始直後のラグをゼロ化）
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform1f(uTimeLoc, 0.0);
+    gl.uniform2f(uResLoc, canvas.width, canvas.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    metaballEngine = { gl, canvas, uTimeLoc, uResLoc };
+}
+
 async function init() {
     if (redirectIfAlreadyReleased()) return;
 
     initThreeEngine();
+    initMetaballEngine();
 
     try {
         await signInAnonymously(auth);
@@ -758,119 +926,17 @@ function setupCloudSwipeGesture() {
     actor.addEventListener("pointercancel", onUp);
 }
 
-// 3つの丸がぷにぷに分裂・融合する紫〜ピンクのメタボールローディング
+// 事前コンパイル済みのメタボールWebGLを60fpsで軽量再生
 function startMetaballLoaderAnimation() {
-    const canvas = document.getElementById("metaball-loader-canvas");
-    if (!canvas) return;
+    if (!metaballEngine) initMetaballEngine();
+    if (!metaballEngine) return;
 
     if (metaballAnimFrameId) {
         cancelAnimationFrame(metaballAnimFrameId);
         metaballAnimFrameId = null;
     }
 
-    const width = 240;
-    const height = 88;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-
-    const gl = canvas.getContext("webgl", { alpha: true, antialias: true });
-    if (!gl) return;
-
-    const vsSource = `
-    attribute vec2 aPosition;
-    varying vec2 vUv;
-    void main() {
-      vUv = aPosition * 0.5 + 0.5;
-      gl_Position = vec4(aPosition, 0.0, 1.0);
-    }
-  `;
-
-    const fsSource = `
-    precision mediump float;
-    varying vec2 vUv;
-    uniform float uTime;
-    uniform vec2 uResolution;
-
-    void main() {
-      vec2 p = (vUv - 0.5) * vec2(uResolution.x / uResolution.y, 1.0);
-
-      float intro = smoothstep(0.0, 0.45, uTime);
-      float t = max(0.0, uTime - 0.25);
-
-      float spread = smoothstep(0.0, 0.55, t);
-
-      float wave1 = sin(t * 3.1);
-      float wave2 = cos(t * 2.3);
-      float wave3 = sin(t * 3.8 + 1.1);
-
-      float xLeft   = -0.68 * spread + sin(t * 2.6 + 0.5) * 0.14 * spread;
-      float xCenter =  0.04 * sin(t * 2.1) * spread;
-      float xRight  =  0.68 * spread + cos(t * 2.9) * 0.16 * spread;
-
-      float rBase   = 0.24 * intro;
-      float rLeft   = rBase * (1.0 + 0.24 * wave1 * spread);
-      float rCenter = rBase * (1.08 - 0.18 * wave1 * spread + 0.14 * wave2 * spread);
-      float rRight  = rBase * (1.0 - 0.22 * wave3 * spread);
-
-      float d1 = dot(p - vec2(xLeft, 0.0),   p - vec2(xLeft, 0.0))   + 0.0001;
-      float d2 = dot(p - vec2(xCenter, 0.0), p - vec2(xCenter, 0.0)) + 0.0001;
-      float d3 = dot(p - vec2(xRight, 0.0),  p - vec2(xRight, 0.0))  + 0.0001;
-
-      float field = (rLeft * rLeft) / d1 + (rCenter * rCenter) / d2 + (rRight * rRight) / d3;
-
-      float alpha = smoothstep(0.96, 1.06, field);
-      if (alpha <= 0.001) {
-        discard;
-      }
-
-      float gradX = clamp((p.x + 0.95) / 1.9, 0.0, 1.0);
-      vec3 colLeft  = vec3(0.549, 0.420, 0.910);
-      vec3 colMid   = vec3(0.730, 0.439, 0.847);
-      vec3 colRight = vec3(0.890, 0.463, 0.761);
-
-      vec3 col = mix(colLeft, colMid, smoothstep(0.0, 0.52, gradX));
-      col = mix(col, colRight, smoothstep(0.48, 1.0, gradX));
-
-      float innerDepth = clamp((field - 1.0) * 0.22, 0.0, 1.0);
-      col += vec3(0.035, 0.02, 0.04) * innerDepth;
-
-      gl_FragColor = vec4(col, alpha);
-    }
-  `;
-
-    const compileShader = (type, src) => {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, src);
-        gl.compileShader(shader);
-        return shader;
-    };
-
-    const prog = gl.createProgram();
-    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSource));
-    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSource));
-    gl.linkProgram(prog);
-    gl.useProgram(prog);
-
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(
-        gl.ARRAY_BUFFER,
-        new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
-        gl.STATIC_DRAW,
-    );
-
-    const posLoc = gl.getAttribLocation(prog, "aPosition");
-    gl.enableVertexAttribArray(posLoc);
-    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-
-    const uTimeLoc = gl.getUniformLocation(prog, "uTime");
-    const uResLoc = gl.getUniformLocation(prog, "uResolution");
-
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-
+    const { gl, canvas, uTimeLoc, uResLoc } = metaballEngine;
     const startTime = performance.now();
 
     const renderLoop = (now) => {
@@ -897,10 +963,16 @@ async function enterMireaWorldWithLoading() {
     cloudReleaseStage.classList.add("is-launched");
 
     setTimeout(() => {
+        // 裏側で動いていた3D雲の描画ループを停止し、GPUをローディング描画に集中させてラグを完全解消
+        if (sharedWebGL?.animFrameId) {
+            cancelAnimationFrame(sharedWebGL.animFrameId);
+            sharedWebGL.animFrameId = null;
+        }
+
         cloudReleaseStage.classList.remove("is-active");
         journeyLoading.classList.add("is-active");
         startMetaballLoaderAnimation();
-    }, 320);
+    }, 300);
 
     const minLoadingDuration = new Promise((resolve) =>
         setTimeout(resolve, 5000),
@@ -921,11 +993,9 @@ async function enterMireaWorldWithLoading() {
         localStorage.setItem("mirea_has_released", "true");
         localStorage.setItem("mirea_my_dream_id", docRef.id);
 
-        if (sharedWebGL?.animFrameId) {
-            cancelAnimationFrame(sharedWebGL.animFrameId);
-        }
         if (metaballAnimFrameId) {
             cancelAnimationFrame(metaballAnimFrameId);
+            metaballAnimFrameId = null;
         }
 
         window.location.replace(
@@ -941,11 +1011,13 @@ async function enterMireaWorldWithLoading() {
 
         if (metaballAnimFrameId) {
             cancelAnimationFrame(metaballAnimFrameId);
+            metaballAnimFrameId = null;
         }
 
         journeyLoading.classList.remove("is-active");
         cloudReleaseStage.classList.remove("is-launched");
         cloudReleaseStage.classList.add("is-active");
+        await showCloudEmergingFromDepth(preparedPaletteHex);
 
         alert("送信に失敗しました。電波状況を確認してもう一度お試しください。");
     }
