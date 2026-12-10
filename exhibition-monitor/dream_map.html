@@ -57,7 +57,7 @@
                 </div>
             </nav>
 
-            <!-- yumetタブ選択時に表示される下部白いボックスドック -->
+            <!-- 下部白いボックスドック（mirea / yumet どちらでも常に表示） -->
             <div class="yumet-dock" id="yumet-dock">
                 <div class="yumet-dock__bar"></div>
                 <button
@@ -201,9 +201,56 @@
 
                 <p class="box-sheet__subtitle">これまで出会った夢たち</p>
 
-                <!-- 集めた夢の2列グリッド（最大10枚） -->
+                <!-- 集めた夢の2列グリッド（重ならない一覧表示・最大10枚） -->
                 <div id="pocket-grid" class="pocket-grid"></div>
             </aside>
+
+            <!-- 夢画像タップ時の拡大ポップアップモーダル -->
+            <div
+                id="dream-lightbox"
+                class="dream-lightbox"
+                role="dialog"
+                aria-modal="true"
+                aria-label="夢の拡大表示"
+            >
+                <div
+                    class="dream-lightbox__backdrop"
+                    id="dream-lightbox-backdrop"
+                ></div>
+                <div class="dream-lightbox__card">
+                    <div class="dream-lightbox__img-wrap">
+                        <img
+                            id="dream-lightbox-img"
+                            src=""
+                            alt="拡大された夢の画像"
+                        />
+                        <button
+                            type="button"
+                            id="dream-lightbox-fav"
+                            class="dream-lightbox__fav-btn"
+                            aria-label="お気に入り登録"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                fill="currentColor"
+                                xmlns="http://www.w3.org/2000/svg"
+                            >
+                                <path
+                                    d="M12 2.4L14.92 8.32L21.45 9.27L16.72 13.88L17.84 20.38L12 17.31L6.16 20.38L7.28 13.88L2.55 9.27L9.08 8.32L12 2.4Z"
+                                />
+                            </svg>
+                        </button>
+                    </div>
+                    <button
+                        type="button"
+                        id="dream-lightbox-close"
+                        class="dream-lightbox__close-btn"
+                        aria-label="閉じる"
+                    >
+                        閉じる
+                    </button>
+                </div>
+            </div>
         </div>
 
         <script type="module" src="js/dream_map.js"></script>

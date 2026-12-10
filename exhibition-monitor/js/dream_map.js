@@ -44,6 +44,9 @@ const CLOUD_BASE_SIZE = 5.0;
 const WORLD_MAX_RADIUS = 165;
 const MAX_COLLECTED_DREAMS = 10;
 
+// cloud.glb の正面（目がある方向）をZ+側（カメラ正面）に向けるための90度補正角
+const CLOUD_FRONT_YAW = -Math.PI / 2;
+
 const STORAGE_COLLECTED_KEY = "mirea_yumet_collected_v1";
 const STORAGE_FAVORITES_KEY = "mirea_yumet_favorites_v1";
 
@@ -76,6 +79,7 @@ let bannerTimeoutId = null;
 let activeTab = "mirea"; // "mirea" | "yumet"
 let collectedDreams = []; // 最大10件 [{ id, imageUrl, colorCss }]
 let favoriteDreamIds = new Set();
+let lightboxCurrentDreamId = null;
 
 const CHAT_SYMBOLS = ["♡", "♪", "✦", "✧", "☁"];
 
@@ -85,8 +89,15 @@ function loadSavedBoxState() {
             localStorage.getItem(STORAGE_COLLECTED_KEY) || "[]",
         );
         if (Array.isArray(rawList)) {
+            const seen = new Set();
             collectedDreams = rawList
-                .filter((item) => item && item.id && item.imageUrl)
+                .filter((item) => {
+                    if (!item || !item.id || !item.imageUrl) return false;
+                    if (myDreamId && item.id === myDreamId) return false;
+                    if (seen.has(item.id)) return false;
+                    seen.add(item.id);
+                    return true;
+                })
                 .slice(0, MAX_COLLECTED_DREAMS);
         }
         const rawFavs = JSON.parse(
@@ -1439,7 +1450,7 @@ function spawnCloudFromUfoBottom(
 }
 
 // ==========================================
-//  体験者スマホUI（mirea / yumet 切り替え・ボックス開閉）
+//  体験者スマホUI（mirea / yumet 切り替え・ボックス開閉・画像拡大モーダル）
 // ==========================================
 function setupExploreUI() {
     const tabMireaBtn = document.getElementById("tab-mirea");
@@ -1454,10 +1465,25 @@ function setupExploreUI() {
     openBoxBtn?.addEventListener("click", () => openBoxSheet());
     closeBoxBtn?.addEventListener("click", () => closeBoxSheet());
     boxBackdrop?.addEventListener("click", () => closeBoxSheet());
+
+    // 拡大ポップアップのイベント設定
+    const lightboxBackdrop = document.getElementById("dream-lightbox-backdrop");
+    const lightboxCloseBtn = document.getElementById("dream-lightbox-close");
+    const lightboxFavBtn = document.getElementById("dream-lightbox-fav");
+
+    lightboxBackdrop?.addEventListener("click", () => closeDreamLightbox());
+    lightboxCloseBtn?.addEventListener("click", () => closeDreamLightbox());
+    lightboxFavBtn?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!lightboxCurrentDreamId) return;
+        toggleFavoriteDream(lightboxCurrentDreamId);
+        const isFav = favoriteDreamIds.has(lightboxCurrentDreamId);
+        lightboxFavBtn.classList.toggle("is-favorited", isFav);
+        renderBoxContents();
+    });
 }
 
 function applyYumetFocusVisibility(isYumetTab) {
-    // yumetタブ時はUFOや他の雲・接続線を非表示にして自分だけを表示
     if (ufoGroup) {
         ufoGroup.visible = !isYumetTab;
     }
@@ -1469,7 +1495,6 @@ function applyYumetFocusVisibility(isYumetTab) {
         const a = cloudAvatars[i];
         if (a.isMine) {
             a.mesh.visible = true;
-            // 他の雲との交流を停止・吹き出しリセット
             if (isYumetTab) {
                 a.chatTimer = 0;
                 a.chatPartner = null;
@@ -1505,10 +1530,10 @@ function switchExploreTab(tabName) {
         tabMireaBtn?.classList.add("is-active");
         tabYumetBtn?.classList.remove("is-active");
         closeBoxSheet();
+        closeDreamLightbox();
 
         applyYumetFocusVisibility(false);
 
-        // ミレア全体を見渡せる自由操作に戻す
         controls.enabled = true;
         controls.touches = {
             ONE: THREE.TOUCH.PAN,
@@ -1537,7 +1562,8 @@ function switchExploreTab(tabName) {
         if (myCloudAvatar) {
             myCloudAvatar.state = "FLOATING";
             myCloudAvatar.mesh.scale.setScalar(1.0);
-            myCloudAvatar.mesh.rotation.set(0, 0, 0);
+            // 90度ずれていた向きを修正し、目がカメラ正面を向く角度に設定
+            myCloudAvatar.mesh.rotation.set(0, CLOUD_FRONT_YAW, 0);
 
             const p = myCloudAvatar.mesh.position;
             camera.position.set(p.x, p.y + 0.3, p.z + 11.2);
@@ -1565,6 +1591,29 @@ function closeBoxSheet() {
     backdrop?.classList.remove("is-open");
 }
 
+function openDreamLightbox(itemData) {
+    const lightbox = document.getElementById("dream-lightbox");
+    const imgEl = document.getElementById("dream-lightbox-img");
+    const favBtn = document.getElementById("dream-lightbox-fav");
+    if (!lightbox || !imgEl || !itemData) return;
+
+    lightboxCurrentDreamId = itemData.id;
+    imgEl.src = itemData.imageUrl;
+    if (favBtn) {
+        favBtn.classList.toggle(
+            "is-favorited",
+            favoriteDreamIds.has(itemData.id),
+        );
+    }
+    lightbox.classList.add("is-open");
+}
+
+function closeDreamLightbox() {
+    const lightbox = document.getElementById("dream-lightbox");
+    lightbox?.classList.remove("is-open");
+    lightboxCurrentDreamId = null;
+}
+
 function showCollectBanner() {
     const banner = document.getElementById("collect-banner");
     const openBoxBtn = document.getElementById("btn-open-box");
@@ -1587,7 +1636,10 @@ function startAutoCollectWander() {
 
         const existingIds = new Set(collectedDreams.map((d) => d.id));
         const uncollected = otherDreamsPool.filter(
-            (m) => m.imageUrl && !existingIds.has(m.id),
+            (m) =>
+                m.imageUrl &&
+                (!myDreamId || m.id !== myDreamId) &&
+                !existingIds.has(m.id),
         );
         if (uncollected.length === 0) return;
 
@@ -1599,6 +1651,7 @@ function startAutoCollectWander() {
 
 function addCollectedDream(meta, notify = true) {
     if (!meta || !meta.id || !meta.imageUrl) return;
+    if (myDreamId && meta.id === myDreamId) return;
     if (collectedDreams.length >= MAX_COLLECTED_DREAMS) return;
     if (collectedDreams.some((d) => d.id === meta.id)) return;
 
@@ -1687,6 +1740,10 @@ function renderBoxContents() {
             );
         });
 
+        card.addEventListener("click", () => {
+            openDreamLightbox(itemData);
+        });
+
         card.appendChild(img);
         card.appendChild(favBtn);
         grid.appendChild(card);
@@ -1763,10 +1820,11 @@ function animate() {
 
     if (isExploreMode) {
         if (activeTab === "yumet" && myCloudAvatar) {
-            // yumetタブ時はカメラ完全固定＆自分のユメットを正面向き＋ふんわり浮遊
+            // yumetタブ時はカメラ完全固定＆自分のユメットを正面向き（90度補正済）＋ふんわり浮遊
             const p = myCloudAvatar.mesh.position;
             p.y = myCloudAvatar.baseY + Math.sin(elapsed * 2.0) * 0.28;
-            myCloudAvatar.mesh.rotation.y = Math.sin(elapsed * 1.1) * 0.06;
+            myCloudAvatar.mesh.rotation.y =
+                CLOUD_FRONT_YAW + Math.sin(elapsed * 1.1) * 0.06;
             myCloudAvatar.mesh.rotation.z = Math.sin(elapsed * 1.4) * 0.03;
 
             camera.position.set(p.x, p.y + 0.3, p.z + 11.2);
@@ -1796,7 +1854,6 @@ function updateCloudAvatars(delta, elapsed) {
     for (let i = 0; i < len; i++) {
         const a = cloudAvatars[i];
 
-        // yumetタブ選択中は自分のユメットをその場で正面キープし、他の雲との交流を停止
         if (isYumetFocus && a.isMine) {
             continue;
         }
@@ -1842,7 +1899,7 @@ function updateCloudAvatars(delta, elapsed) {
             a.chatTimer -= delta;
             const dx = a.chatPartner.mesh.position.x - a.mesh.position.x;
             const dz = a.chatPartner.mesh.position.z - a.mesh.position.z;
-            const targetAngle = Math.atan2(dx, dz);
+            const targetAngle = Math.atan2(dx, dz) + CLOUD_FRONT_YAW;
             a.mesh.rotation.y = THREE.MathUtils.lerp(
                 a.mesh.rotation.y,
                 targetAngle,
@@ -1946,7 +2003,6 @@ function updateCloudAvatars(delta, elapsed) {
                         a.chatPartner = b;
                         b.chatPartner = a;
 
-                        // 自分のユメットがすれ違った相手の夢を勝手に持ち帰る（最大10個）
                         if (isExploreMode) {
                             if (a.isMine && b.dreamMeta) {
                                 addCollectedDream(b.dreamMeta, true);
@@ -1967,7 +2023,7 @@ function updateCloudAvatars(delta, elapsed) {
             a.baseY + Math.sin(elapsed * 1.8 + a.bobOffset) * 0.35;
 
         if (a.vx * a.vx + a.vz * a.vz > 0.000004) {
-            const targetRotY = Math.atan2(a.vx, a.vz);
+            const targetRotY = Math.atan2(a.vx, a.vz) + CLOUD_FRONT_YAW;
             a.mesh.rotation.y = THREE.MathUtils.lerp(
                 a.mesh.rotation.y,
                 targetRotY,

@@ -27,30 +27,9 @@ body {
 .world-app.is-monitor-mode .mode-switcher,
 .world-app.is-monitor-mode .yumet-dock,
 .world-app.is-monitor-mode .box-backdrop,
-.world-app.is-monitor-mode .box-sheet {
+.world-app.is-monitor-mode .box-sheet,
+.world-app.is-monitor-mode .dream-lightbox {
   display: none !important;
-}
-.world-app {
-  /* 左タブ（mirea全体視点）のときは下部のボックスドックを隠す */
-}
-.world-app.is-tab-mirea .yumet-dock {
-  transform: translateY(120%);
-  opacity: 0;
-  pointer-events: none;
-}
-.world-app.is-tab-mirea .mode-switcher {
-  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
-}
-.world-app {
-  /* 右タブ（yumetフォーカス視点）のときは下部ボックスドックを表示 */
-}
-.world-app.is-tab-yumet .yumet-dock {
-  transform: translateY(0);
-  opacity: 1;
-  pointer-events: auto;
-}
-.world-app.is-tab-yumet .mode-switcher {
-  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
 }
 
 .canvas-container {
@@ -97,9 +76,9 @@ body {
 .mode-switcher {
   position: fixed;
   left: 50%;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   z-index: 18;
-  transition: bottom 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .mode-switcher__pill {
   position: relative;
@@ -149,7 +128,7 @@ body {
 }
 
 /* ==========================================
-   yumetタブ時の下部白いボックスドック
+   下部白いボックスドック（mirea / yumet どちらでも常に表示）
    ========================================== */
 .yumet-dock {
   position: fixed;
@@ -160,7 +139,6 @@ body {
   height: calc(68px + env(safe-area-inset-bottom, 0px));
   display: flex;
   justify-content: center;
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
 }
 .yumet-dock__bar {
   position: absolute;
@@ -209,7 +187,7 @@ body {
 }
 
 /* ==========================================
-   持ち物ボトムシート（3枚目デザイン準拠）
+   持ち物ボトムシート
    ========================================== */
 .box-backdrop {
   position: fixed;
@@ -309,17 +287,18 @@ body {
   pointer-events: none;
 }
 
-/* 集めた夢の2列グリッド（最大10枚） */
+/* 集めた夢の2列グリッド（画像は重ねず綺麗に並べて一覧表示） */
 .pocket-grid {
   width: 100%;
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 14px;
-  padding: 2px 2px 24px;
+  padding: 4px 2px 32px;
 }
 .pocket-grid__empty {
   grid-column: 1/-1;
@@ -337,8 +316,14 @@ body {
   overflow: hidden;
   background: #f3f3f8;
   box-shadow: 0 4px 12px rgba(90, 90, 115, 0.08);
+  cursor: pointer;
+  transition: transform 0.16s ease;
+}
+.pocket-grid .pocket-item:active {
+  transform: scale(0.97);
 }
 .pocket-grid .pocket-item img {
+  position: static;
   width: 100%;
   height: 100%;
   -o-object-fit: cover;
@@ -379,4 +364,116 @@ body {
   width: 22px;
   height: 22px;
   display: block;
+}
+
+/* ==========================================
+   夢画像タップ時の拡大ポップアップモーダル
+   ========================================== */
+.dream-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease;
+}
+.dream-lightbox.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+.dream-lightbox.is-open .dream-lightbox__card {
+  transform: scale(1) translateY(0);
+}
+.dream-lightbox__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(38, 36, 52, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.dream-lightbox__card {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 340px;
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 14px 14px 16px;
+  box-shadow: 0 18px 44px rgba(30, 28, 45, 0.28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  transform: scale(0.92) translateY(10px);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dream-lightbox__img-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1/1;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #f3f3f8;
+}
+.dream-lightbox__img-wrap img {
+  width: 100%;
+  height: 100%;
+  -o-object-fit: cover;
+     object-fit: cover;
+  display: block;
+}
+.dream-lightbox__fav-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  -webkit-appearance: none;
+     -moz-appearance: none;
+          appearance: none;
+  border: none;
+  background: rgba(40, 40, 56, 0.24);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.95);
+  transition: transform 0.18s ease, color 0.2s ease;
+}
+.dream-lightbox__fav-btn:active {
+  transform: scale(1.18);
+}
+.dream-lightbox__fav-btn.is-favorited {
+  color: #ffd447;
+}
+.dream-lightbox__fav-btn svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+.dream-lightbox__close-btn {
+  -webkit-appearance: none;
+     -moz-appearance: none;
+          appearance: none;
+  border: none;
+  background: #f1f1f7;
+  color: #5c5c6c;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 10px 32px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+.dream-lightbox__close-btn:active {
+  transform: scale(0.96);
 }/*# sourceMappingURL=dream_map.css.map */
