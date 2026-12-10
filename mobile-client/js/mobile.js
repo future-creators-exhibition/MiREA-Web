@@ -758,7 +758,7 @@ function setupCloudSwipeGesture() {
     actor.addEventListener("pointercancel", onUp);
 }
 
-// 動画（video_1.mov）と同じ「3つの丸がぷにぷに分裂・融合する紫〜ピンクのメタボールローディング」
+// 3つの丸がぷにぷに分裂・融合する紫〜ピンクのメタボールローディング
 function startMetaballLoaderAnimation() {
     const canvas = document.getElementById("metaball-loader-canvas");
     if (!canvas) return;
@@ -786,7 +786,6 @@ function startMetaballLoaderAnimation() {
     }
   `;
 
-    // 動画と同じ「1つから出現 → 3つに分裂 → 粘性をもって波打ち融合・分離 → 紫〜ピンクの滑らかグラデーション」
     const fsSource = `
     precision mediump float;
     varying vec2 vUv;
@@ -794,55 +793,45 @@ function startMetaballLoaderAnimation() {
     uniform vec2 uResolution;
 
     void main() {
-      // アスペクト比補正済みの座標系（中央が 0, 0）
       vec2 p = (vUv - 0.5) * vec2(uResolution.x / uResolution.y, 1.0);
 
-      // 最初の0.45秒で中央の1つの丸がぽわっと大きくなる出現演出
       float intro = smoothstep(0.0, 0.45, uTime);
       float t = max(0.0, uTime - 0.25);
 
-      // 左右への展開度合い（0 → 1 で3つの丸へ分裂）
       float spread = smoothstep(0.0, 0.55, t);
 
-      // 動画のような有機的なうねり・伸縮サイクル
       float wave1 = sin(t * 3.1);
       float wave2 = cos(t * 2.3);
       float wave3 = sin(t * 3.8 + 1.1);
 
-      // 左・中央・右の3つのメタボール中心X座標
       float xLeft   = -0.68 * spread + sin(t * 2.6 + 0.5) * 0.14 * spread;
       float xCenter =  0.04 * sin(t * 2.1) * spread;
       float xRight  =  0.68 * spread + cos(t * 2.9) * 0.16 * spread;
 
-      // 動画のように左右や中央が交互に大きく膨らんだり小さくなったりする半径変化
       float rBase   = 0.24 * intro;
       float rLeft   = rBase * (1.0 + 0.24 * wave1 * spread);
       float rCenter = rBase * (1.08 - 0.18 * wave1 * spread + 0.14 * wave2 * spread);
       float rRight  = rBase * (1.0 - 0.22 * wave3 * spread);
 
-      // メタボールポテンシャル場（R^2 / d^2 の総和）
       float d1 = dot(p - vec2(xLeft, 0.0),   p - vec2(xLeft, 0.0))   + 0.0001;
       float d2 = dot(p - vec2(xCenter, 0.0), p - vec2(xCenter, 0.0)) + 0.0001;
       float d3 = dot(p - vec2(xRight, 0.0),  p - vec2(xRight, 0.0))  + 0.0001;
 
       float field = (rLeft * rLeft) / d1 + (rCenter * rCenter) / d2 + (rRight * rRight) / d3;
 
-      // 閾値 1.0 付近をアンチエイリアス付きで滑らかに切り出し
       float alpha = smoothstep(0.96, 1.06, field);
       if (alpha <= 0.001) {
         discard;
       }
 
-      // 動画と一致する左（バイオレットパープル #8c6be8）〜中央（オーキッド #ba70d8）〜右（ローズピンク #e376c2）のグラデーション
       float gradX = clamp((p.x + 0.95) / 1.9, 0.0, 1.0);
-      vec3 colLeft  = vec3(0.549, 0.420, 0.910); // #8c6be8
-      vec3 colMid   = vec3(0.730, 0.439, 0.847); // #ba70d8
-      vec3 colRight = vec3(0.890, 0.463, 0.761); // #e376c2
+      vec3 colLeft  = vec3(0.549, 0.420, 0.910);
+      vec3 colMid   = vec3(0.730, 0.439, 0.847);
+      vec3 colRight = vec3(0.890, 0.463, 0.761);
 
       vec3 col = mix(colLeft, colMid, smoothstep(0.0, 0.52, gradX));
       col = mix(col, colRight, smoothstep(0.48, 1.0, gradX));
 
-      // 内側にほんのり立体感が出るソフトハイライト
       float innerDepth = clamp((field - 1.0) * 0.22, 0.0, 1.0);
       col += vec3(0.035, 0.02, 0.04) * innerDepth;
 
@@ -897,7 +886,7 @@ function startMetaballLoaderAnimation() {
     metaballAnimFrameId = requestAnimationFrame(renderLoop);
 }
 
-// 【STEP 3】ローディングを挟んでミレアの世界へ遷移
+// 【STEP 3】5秒のローディングを挟んでミレアの世界へ遷移
 async function enterMireaWorldWithLoading() {
     if (isSubmitting || redirectIfAlreadyReleased()) return;
     isSubmitting = true;
@@ -914,7 +903,7 @@ async function enterMireaWorldWithLoading() {
     }, 320);
 
     const minLoadingDuration = new Promise((resolve) =>
-        setTimeout(resolve, 2600),
+        setTimeout(resolve, 5000),
     );
 
     try {
