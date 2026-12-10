@@ -64,7 +64,6 @@ const swipePhysics = {
     isLaunched: false,
 };
 
-// cloud.glb を Promise 化して1回目の選択でも確実にロード完了を待てるようにする
 function ensureCloudModelLoaded() {
     if (cachedCloudTemplate) {
         return Promise.resolve(cachedCloudTemplate);
@@ -125,10 +124,8 @@ function initThreeEngine() {
         camera,
         cloudRoot,
         animFrameId: null,
-        cloudMaterial: null,
     };
 
-    // バックグラウンドで事前読み込み開始
     ensureCloudModelLoaded();
 }
 
@@ -173,7 +170,6 @@ function setupPhotoPicker() {
         cloudReleaseStage.classList.remove("is-launched");
         cloudReleaseStage.classList.add("is-active");
 
-        // スワイプ物理状態をリセット
         swipePhysics.targetY = 0;
         swipePhysics.currentY = 0;
         swipePhysics.targetScale = 1;
@@ -201,7 +197,7 @@ function updateAmbientGlow(paletteHex) {
     }
 }
 
-// 彩度をしっかり保ったまま、写真の3ゾーンから鮮やかで透明感のある色を抽出
+// 彩度をしっかり保ったまま、写真の3ゾーンから鮮やかな色を抽出
 function processSelectedPhoto(file) {
     return new Promise((resolve) => {
         const reader = new FileReader();
@@ -308,15 +304,15 @@ function processSelectedPhoto(file) {
     });
 }
 
-// ミレアの世界と同じ「後ろのグリッド線がふんわり透ける半透明シアー質感」のシェーダー
-function createMireaTranslucentCloudMaterial(paletteHex) {
+// 【内側の本体用マテリアル】不透明（透けない）でカラフルな3色グラデーション
+function createInnerSolidCloudMaterial(paletteHex) {
     const cMid = new THREE.Color(paletteHex[0] || 0xff8ec2);
     const cTop = new THREE.Color(paletteHex[1] || 0xc9a6ff);
     const cBot = new THREE.Color(paletteHex[2] || 0xffe49e);
 
     return new THREE.ShaderMaterial({
         transparent: true,
-        depthWrite: false,
+        depthWrite: true,
         uniforms: {
             uColorMid: { value: cMid },
             uColorTop: { value: cTop },
@@ -343,25 +339,67 @@ function createMireaTranslucentCloudMaterial(paletteHex) {
       varying vec3 vLocalPos;
 
       void main() {
-        // 正面ほど1.0、外周（エッジ）ほど0.0になるフレネル係数
         float ndotv = clamp(vNormalView.z, 0.0, 1.0);
 
-        // 3色がモデルの丸みに沿って溶け合うグラデーション
-        float gradMix1 = clamp(vLocalPos.x * 0.45 + vLocalPos.y * 0.35 + 0.5, 0.0, 1.0);
-        float gradMix2 = clamp(-vLocalPos.x * 0.35 + vLocalPos.y * 0.55 + 0.5, 0.0, 1.0);
+        float gradMix1 = clamp(vLocalPos.x * 0.48 + vLocalPos.y * 0.35 + 0.5, 0.0, 1.0);
+        float gradMix2 = clamp(-vLocalPos.x * 0.35 + vLocalPos.y * 0.58 + 0.5, 0.0, 1.0);
 
         vec3 bodyCol = mix(uColorBot, uColorMid, gradMix1);
-        bodyCol = mix(bodyCol, uColorTop, gradMix2 * 0.8);
+        bodyCol = mix(bodyCol, uColorTop, gradMix2 * 0.82);
 
-        // 外周の輪郭に淡い白みを持たせつつ、全体をしっかり半透明にして後ろのグリッドが透けるようにする
-        float rimGlow = 1.0 - smoothstep(0.18, 0.65, ndotv);
-        vec3 finalCol = mix(bodyCol, vec3(0.99, 0.99, 1.0), rimGlow * 0.42);
+        // 本体のフチだけ少し柔らかく明るさを足して、外側の半透明ベールと自然に馴染ませる
+        float rimSoft = 1.0 - smoothstep(0.25, 0.85, ndotv);
+        vec3 finalCol = mix(bodyCol, vec3(0.98, 0.98, 1.0), rimSoft * 0.28);
 
-        // 輪郭(0.05)から中心(0.75)へ滑らかに変化する半透明アルファ（最大0.56で透け感を確保）
-        float silhouetteAlpha = smoothstep(0.05, 0.72, ndotv);
-        float finalAlpha = silhouetteAlpha * 0.56 * uOpacity;
+        // 本体は不透明（uOpacity = 1.0 のとき完全に後ろを遮蔽）
+        gl_FragColor = vec4(finalCol, uOpacity);
+      }
+    `,
+    });
+}
 
-        gl_FragColor = vec4(finalCol, finalAlpha);
+// 【外側のベール用マテリアル】周りだけを包む半透明のふわふわオーラ層
+function createOuterHaloVeilMaterial(paletteHex) {
+    const cMid = new THREE.Color(paletteHex[0] || 0xff8ec2);
+    const cTop = new THREE.Color(paletteHex[1] || 0xc9a6ff);
+
+    return new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: {
+            uColorMid: { value: cMid },
+            uColorTop: { value: cTop },
+            uOpacity: { value: 1.0 },
+        },
+        vertexShader: `
+      precision mediump float;
+      varying vec3 vNormalView;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+        fragmentShader: `
+      precision mediump float;
+      uniform vec3 uColorMid;
+      uniform vec3 uColorTop;
+      uniform float uOpacity;
+      varying vec3 vNormalView;
+      varying vec3 vLocalPos;
+
+      void main() {
+        float ndotv = clamp(vNormalView.z, 0.0, 1.0);
+        float mixFactor = clamp(vLocalPos.y * 0.5 + 0.5, 0.0, 1.0);
+
+        // 抽出カラーの淡いパステル＋白を混ぜたシアーなベール色
+        vec3 tint = mix(uColorMid, uColorTop, mixFactor);
+        vec3 veilCol = mix(tint, vec3(0.99, 0.99, 1.0), 0.62);
+
+        // 外側の輪郭に向かってふんわり消える半透明（グリッドが透ける）
+        float alpha = smoothstep(0.06, 0.68, ndotv) * 0.34 * uOpacity;
+        gl_FragColor = vec4(veilCol, alpha);
       }
     `,
     });
@@ -382,7 +420,7 @@ function isEyeMesh(mesh, cloudBox) {
     return meshSize.x < cloudSize.x * 0.25 && meshSize.y < cloudSize.y * 0.35;
 }
 
-// 【STEP 2】奥から手前へ cloud.glb が浮かび上がってくる演出（1回目でも確実にロード待機）
+// 【STEP 2】内側不透明＋外側半透明ベールの二層構造で cloud.glb を表示
 async function showCloudEmergingFromDepth(paletteHex) {
     const shadowEl = document.getElementById("cloud-floor-shadow");
     if (!sharedWebGL) initThreeEngine();
@@ -399,16 +437,15 @@ async function showCloudEmergingFromDepth(paletteHex) {
         cloudRoot.remove(cloudRoot.children[0]);
     }
 
-    // モデルのロード完了を確実に待ってからアニメーション開始（1回目で出ないバグを解消）
     const rawScene = await ensureCloudModelLoaded();
     if (!rawScene) return;
 
-    const cloudMaterial = createMireaTranslucentCloudMaterial(paletteHex);
-    sharedWebGL.cloudMaterial = cloudMaterial;
+    const innerMaterial = createInnerSolidCloudMaterial(paletteHex);
+    const outerVeilMaterial = createOuterHaloVeilMaterial(paletteHex);
     const pureWhiteEyeMat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.96,
     });
 
     let leftEye = null;
@@ -425,43 +462,65 @@ async function showCloudEmergingFromDepth(paletteHex) {
         leftEye = new THREE.Mesh(geo, pureWhiteEyeMat);
         leftEye.rotation.z = -0.42;
         leftEye.position.set(-0.21, 0.04, 0);
+        leftEye.renderOrder = 4;
 
         rightEye = new THREE.Mesh(geo, pureWhiteEyeMat);
         rightEye.rotation.z = -0.42;
         rightEye.position.set(0.18, -0.02, 0.02);
+        rightEye.renderOrder = 4;
 
         eyeGroup.add(leftEye, rightEye);
         cloudRoot.add(eyeGroup);
     };
 
-    const model = rawScene.clone(true);
-    model.rotation.y = -Math.PI / 2;
-    model.updateMatrixWorld(true);
+    // 1) 内側のくっきり不透明な雲本体
+    const innerModel = rawScene.clone(true);
+    innerModel.rotation.y = -Math.PI / 2;
+    innerModel.updateMatrixWorld(true);
 
-    const box = new THREE.Box3().setFromObject(model);
+    const box = new THREE.Box3().setFromObject(innerModel);
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z) || 1;
-    const targetScale = 2.95 / maxDim;
+    const targetScale = 2.65 / maxDim;
 
-    model.position.sub(center.multiplyScalar(targetScale));
-    model.scale.setScalar(targetScale);
+    innerModel.position.sub(center.clone().multiplyScalar(targetScale));
+    innerModel.scale.setScalar(targetScale);
 
     let hasEyeInModel = false;
-    model.traverse((child) => {
+    innerModel.traverse((child) => {
         if (child.isMesh) {
             if (isEyeMesh(child, box)) {
                 hasEyeInModel = true;
                 child.material = pureWhiteEyeMat;
-                child.renderOrder = 2;
+                child.renderOrder = 4;
             } else {
-                child.material = cloudMaterial;
+                child.material = innerMaterial;
                 child.renderOrder = 1;
             }
         }
     });
 
-    cloudRoot.add(model);
+    // 2) 外周だけを包む一回り大きな半透明のふわふわベール（1.18倍）
+    const outerVeilModel = rawScene.clone(true);
+    outerVeilModel.rotation.y = -Math.PI / 2;
+    const veilScale = targetScale * 1.18;
+    outerVeilModel.position.sub(center.clone().multiplyScalar(veilScale));
+    outerVeilModel.scale.setScalar(veilScale);
+
+    outerVeilModel.traverse((child) => {
+        if (child.isMesh) {
+            if (isEyeMesh(child, box)) {
+                // ベール側の目メッシュは非表示にする
+                child.visible = false;
+            } else {
+                child.material = outerVeilMaterial;
+                child.renderOrder = 2;
+            }
+        }
+    });
+
+    cloudRoot.add(innerModel, outerVeilModel);
 
     if (!hasEyeInModel) {
         buildFallbackEyes();
@@ -479,7 +538,6 @@ async function showCloudEmergingFromDepth(paletteHex) {
         sharedWebGL.animFrameId = requestAnimationFrame(animate);
         const t = (now - startTime) * 0.001;
 
-        // 奥から手前への出現イージング（easeOutBack 風のぷわっとした登場）
         const rawProgress = Math.min(1, (now - startTime) / emergeDuration);
         const easeOut = 1 - Math.pow(1 - rawProgress, 3);
 
@@ -506,9 +564,10 @@ async function showCloudEmergingFromDepth(paletteHex) {
         cloudRoot.rotation.z = Math.sin(t * 1.4) * 0.035;
         cloudRoot.rotation.y = Math.sin(t * 1.1) * 0.08;
 
-        cloudMaterial.uniforms.uOpacity.value =
-            easeOut * swipePhysics.currentOpacity;
-        pureWhiteEyeMat.opacity = 0.92 * easeOut * swipePhysics.currentOpacity;
+        const currentAlpha = easeOut * swipePhysics.currentOpacity;
+        innerMaterial.uniforms.uOpacity.value = currentAlpha;
+        outerVeilMaterial.uniforms.uOpacity.value = currentAlpha;
+        pureWhiteEyeMat.opacity = 0.96 * currentAlpha;
 
         if (leftEye && rightEye) {
             const blinkCycle = t % 3.2;
