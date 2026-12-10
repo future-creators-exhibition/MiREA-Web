@@ -197,7 +197,72 @@ function updateAmbientGlow(paletteHex) {
     }
 }
 
-// 彩度をしっかり保ったまま、写真の3ゾーンから鮮やかな色を抽出
+// RGB ↔ HSL 変換ユーティリティ（くすみのない綺麗な色を抽出・補正するため）
+function rgbToHsl(r, g, b) {
+    r /= 255;
+    g /= 255;
+    b /= 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
+
+    if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        switch (max) {
+            case r:
+                h = (g - b) / d + (g < b ? 6 : 0);
+                break;
+            case g:
+                h = (b - r) / d + 2;
+                break;
+            case b:
+                h = (r - g) / d + 4;
+                break;
+        }
+        h /= 6;
+    }
+    return { h: h * 360, s, l };
+}
+
+function hslToHexNum(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r1 = 0,
+        g1 = 0,
+        b1 = 0;
+
+    if (h < 60) {
+        r1 = c;
+        g1 = x;
+    } else if (h < 120) {
+        r1 = x;
+        g1 = c;
+    } else if (h < 180) {
+        g1 = c;
+        b1 = x;
+    } else if (h < 240) {
+        g1 = x;
+        b1 = c;
+    } else if (h < 300) {
+        r1 = x;
+        b1 = c;
+    } else {
+        r1 = c;
+        b1 = x;
+    }
+
+    const r = Math.round((r1 + m) * 255);
+    const g = Math.round((g1 + m) * 255);
+    const b = Math.round((b1 + m) * 255);
+    return (r << 16) | (g << 8) | b;
+}
+
+// 【改善版】色相ヒストグラムで主要な3色を独立抽出し、濁りのない綺麗な発色へ整える
 function processSelectedPhoto(file) {
     return new Promise((resolve) => {
         const reader = new FileReader();
@@ -217,85 +282,134 @@ function processSelectedPhoto(file) {
 
                 const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
 
-                const blurSize = 12;
-                const blurCanvas = document.createElement("canvas");
-                blurCanvas.width = blurSize;
-                blurCanvas.height = blurSize;
-                const blurCtx = blurCanvas.getContext("2d");
-                blurCtx.drawImage(canvas, 0, 0, blurSize, blurSize);
-                const blurData = blurCtx.getImageData(
+                // 32x32 にサンプリングして色相（Hue）ごとのバケツに集計
+                const sampleSize = 32;
+                const sampleCanvas = document.createElement("canvas");
+                sampleCanvas.width = sampleSize;
+                sampleCanvas.height = sampleSize;
+                const sampleCtx = sampleCanvas.getContext("2d");
+                sampleCtx.drawImage(canvas, 0, 0, sampleSize, sampleSize);
+                const pixels = sampleCtx.getImageData(
                     0,
                     0,
-                    blurSize,
-                    blurSize,
+                    sampleSize,
+                    sampleSize,
                 ).data;
 
-                const pickVividZoneColor = (startRow, endRow, fallbackRgb) => {
-                    let sumR = 0,
-                        sumG = 0,
-                        sumB = 0,
-                        weightTotal = 0;
+                // 360度を24分割（15度刻み）のバケツを用意（異なる色相同士を混ぜない）
+                const binCount = 24;
+                const bins = Array.from({ length: binCount }, (_, idx) => ({
+                    idx,
+                    score: 0,
+                    sumH_sin: 0,
+                    sumH_cos: 0,
+                    sumS: 0,
+                    sumL: 0,
+                    weightSum: 0,
+                }));
 
-                    for (let y = startRow; y < endRow; y++) {
-                        for (let x = 0; x < blurSize; x++) {
-                            const idx = (y * blurSize + x) * 4;
-                            const r = blurData[idx];
-                            const g = blurData[idx + 1];
-                            const b = blurData[idx + 2];
-                            const max = Math.max(r, g, b);
-                            const min = Math.min(r, g, b);
-                            const sat = max === 0 ? 0 : (max - min) / max;
-                            const weight = 0.15 + Math.pow(sat, 1.5) * 4.0;
+                for (let i = 0; i < pixels.length; i += 4) {
+                    const r = pixels[i];
+                    const g = pixels[i + 1];
+                    const b = pixels[i + 2];
+                    const { h, s, l } = rgbToHsl(r, g, b);
 
-                            sumR += r * weight;
-                            sumG += g * weight;
-                            sumB += b * weight;
-                            weightTotal += weight;
-                        }
-                    }
+                    // 真っ黒(l < 0.08)や真っ白(l > 0.94)、完全な無彩色(s < 0.08)はノイズとして除外
+                    if (l < 0.08 || l > 0.94 || s < 0.08) continue;
 
-                    if (weightTotal === 0) {
-                        return (
-                            (fallbackRgb[0] << 16) |
-                            (fallbackRgb[1] << 8) |
-                            fallbackRgb[2]
-                        );
-                    }
+                    // 彩度が高く、明度が極端に暗くない色ほど高スコア
+                    const clarityWeight =
+                        Math.pow(s, 1.8) * (1 - Math.abs(l - 0.55) * 0.7) +
+                        0.05;
+                    const binIdx = Math.floor(h / (360 / binCount)) % binCount;
+                    const rad = (h * Math.PI) / 180;
 
-                    const avgR = sumR / weightTotal;
-                    const avgG = sumG / weightTotal;
-                    const avgB = sumB / weightTotal;
+                    const bin = bins[binIdx];
+                    bin.score += clarityWeight;
+                    bin.sumH_sin += Math.sin(rad) * clarityWeight;
+                    bin.sumH_cos += Math.cos(rad) * clarityWeight;
+                    bin.sumS += s * clarityWeight;
+                    bin.sumL += l * clarityWeight;
+                    bin.weightSum += clarityWeight;
+                }
 
-                    const lum = (avgR + avgG + avgB) / 3;
-                    const boost = 1.35;
-                    const vividR = Math.min(
-                        255,
-                        Math.max(0, Math.round(lum + (avgR - lum) * boost)),
+                // スコアの高い順に並べ替え
+                const sortedBins = bins
+                    .filter((b) => b.weightSum > 0)
+                    .sort((a, b) => b.score - a.score);
+
+                // バケツから濁りのない綺麗なHSLカラーを生成する関数
+                const cleanColorFromBin = (bin) => {
+                    const avgH =
+                        ((Math.atan2(bin.sumH_sin, bin.sumH_cos) * 180) /
+                            Math.PI +
+                            360) %
+                        360;
+                    const avgS = bin.sumS / bin.weightSum;
+                    const avgL = bin.sumL / bin.weightSum;
+
+                    // 彩度をしっかり引き出し（0.70〜0.92）、明度をふんわり明るい範囲（0.62〜0.78）に補正
+                    const cleanS = Math.min(0.92, Math.max(0.7, avgS * 1.35));
+                    const cleanL = Math.min(
+                        0.78,
+                        Math.max(0.62, avgL * 0.7 + 0.28),
                     );
-                    const vividG = Math.min(
-                        255,
-                        Math.max(0, Math.round(lum + (avgG - lum) * boost)),
-                    );
-                    const vividB = Math.min(
-                        255,
-                        Math.max(0, Math.round(lum + (avgB - lum) * boost)),
-                    );
-
-                    return (vividR << 16) | (vividG << 8) | vividB;
+                    return { h: avgH, s: cleanS, l: cleanL };
                 };
 
-                const colTop = pickVividZoneColor(0, 4, [201, 166, 255]);
-                const colMid = pickVividZoneColor(4, 8, [255, 142, 194]);
-                const colBot = pickVividZoneColor(8, 12, [255, 224, 150]);
+                const pickedHslList = [];
 
-                const hexNum = colMid;
+                for (const bin of sortedBins) {
+                    const candidate = cleanColorFromBin(bin);
+                    // 既に選んだ色と色相が38度以上離れていれば別の代表色として採用
+                    const isDistinct = pickedHslList.every((existing) => {
+                        const diff = Math.abs(existing.h - candidate.h);
+                        const angularDiff = Math.min(diff, 360 - diff);
+                        return angularDiff >= 38;
+                    });
+
+                    if (isDistinct) {
+                        pickedHslList.push(candidate);
+                    }
+                    if (pickedHslList.length >= 3) break;
+                }
+
+                // 万が一単色写真などで3色揃わなかった場合は、第1代表色から美しい類似色・ハイライト色を自動生成
+                if (pickedHslList.length === 0) {
+                    pickedHslList.push(
+                        { h: 332, s: 0.85, l: 0.72 },
+                        { h: 272, s: 0.78, l: 0.74 },
+                        { h: 42, s: 0.88, l: 0.78 },
+                    );
+                } else {
+                    const base = pickedHslList[0];
+                    if (pickedHslList.length === 1) {
+                        pickedHslList.push({
+                            h: (base.h + 34) % 360,
+                            s: Math.min(0.9, base.s * 0.95),
+                            l: Math.min(0.82, base.l + 0.06),
+                        });
+                    }
+                    if (pickedHslList.length === 2) {
+                        pickedHslList.push({
+                            h: (base.h - 32 + 360) % 360,
+                            s: Math.min(0.92, base.s),
+                            l: Math.min(0.84, base.l + 0.08),
+                        });
+                    }
+                }
+
+                const paletteHex = pickedHslList.map((c) =>
+                    hslToHexNum(c.h, c.s, c.l),
+                );
+                const hexNum = paletteHex[0];
                 const cssHex = `#${hexNum.toString(16).padStart(6, "0")}`;
 
                 resolve({
                     dataUrl,
                     hexNum,
                     cssHex,
-                    paletteHex: [colMid, colTop, colBot],
+                    paletteHex,
                 });
             };
             img.src = e.target.result;
@@ -304,19 +418,19 @@ function processSelectedPhoto(file) {
     });
 }
 
-// 【内側の本体用マテリアル】不透明（透けない）でカラフルな3色グラデーション
+// 【内側の本体用マテリアル】不透明で透明感のある美しいグラデーション
 function createInnerSolidCloudMaterial(paletteHex) {
-    const cMid = new THREE.Color(paletteHex[0] || 0xff8ec2);
-    const cTop = new THREE.Color(paletteHex[1] || 0xc9a6ff);
-    const cBot = new THREE.Color(paletteHex[2] || 0xffe49e);
+    const cMain = new THREE.Color(paletteHex[0] || 0xff8ec2);
+    const cSub1 = new THREE.Color(paletteHex[1] || 0xc9a6ff);
+    const cSub2 = new THREE.Color(paletteHex[2] || 0xffe49e);
 
     return new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: true,
         uniforms: {
-            uColorMid: { value: cMid },
-            uColorTop: { value: cTop },
-            uColorBot: { value: cBot },
+            uColorMain: { value: cMain },
+            uColorSub1: { value: cSub1 },
+            uColorSub2: { value: cSub2 },
             uOpacity: { value: 1.0 },
         },
         vertexShader: `
@@ -331,9 +445,9 @@ function createInnerSolidCloudMaterial(paletteHex) {
     `,
         fragmentShader: `
       precision mediump float;
-      uniform vec3 uColorMid;
-      uniform vec3 uColorTop;
-      uniform vec3 uColorBot;
+      uniform vec3 uColorMain;
+      uniform vec3 uColorSub1;
+      uniform vec3 uColorSub2;
       uniform float uOpacity;
       varying vec3 vNormalView;
       varying vec3 vLocalPos;
@@ -341,17 +455,21 @@ function createInnerSolidCloudMaterial(paletteHex) {
       void main() {
         float ndotv = clamp(vNormalView.z, 0.0, 1.0);
 
-        float gradMix1 = clamp(vLocalPos.x * 0.48 + vLocalPos.y * 0.35 + 0.5, 0.0, 1.0);
-        float gradMix2 = clamp(-vLocalPos.x * 0.35 + vLocalPos.y * 0.58 + 0.5, 0.0, 1.0);
+        // 3色が濁らず綺麗に溶け合う立体グラデーション
+        float mix1 = smoothstep(-0.6, 0.6, vLocalPos.x * 0.7 + vLocalPos.y * 0.4);
+        float mix2 = smoothstep(-0.5, 0.7, -vLocalPos.x * 0.4 + vLocalPos.y * 0.8);
 
-        vec3 bodyCol = mix(uColorBot, uColorMid, gradMix1);
-        bodyCol = mix(bodyCol, uColorTop, gradMix2 * 0.82);
+        vec3 bodyCol = mix(uColorMain, uColorSub1, mix1 * 0.78);
+        bodyCol = mix(bodyCol, uColorSub2, mix2 * 0.68);
 
-        // 本体のフチだけ少し柔らかく明るさを足して、外側の半透明ベールと自然に馴染ませる
+        // 中心にほのかな光のハイライトを入れて透明感を出す
+        float centerGlow = smoothstep(0.55, 0.98, ndotv) * (1.0 - smoothstep(0.0, 0.75, length(vLocalPos.xy)));
+        bodyCol = mix(bodyCol, min(bodyCol * 1.15 + vec3(0.08), vec3(1.0)), centerGlow * 0.6);
+
+        // 本体の輪郭だけ少し明るくして、外側の半透明ベールと自然に繋ぐ
         float rimSoft = 1.0 - smoothstep(0.25, 0.85, ndotv);
-        vec3 finalCol = mix(bodyCol, vec3(0.98, 0.98, 1.0), rimSoft * 0.28);
+        vec3 finalCol = mix(bodyCol, vec3(0.99, 0.99, 1.0), rimSoft * 0.25);
 
-        // 本体は不透明（uOpacity = 1.0 のとき完全に後ろを遮蔽）
         gl_FragColor = vec4(finalCol, uOpacity);
       }
     `,
@@ -360,15 +478,15 @@ function createInnerSolidCloudMaterial(paletteHex) {
 
 // 【外側のベール用マテリアル】周りだけを包む半透明のふわふわオーラ層
 function createOuterHaloVeilMaterial(paletteHex) {
-    const cMid = new THREE.Color(paletteHex[0] || 0xff8ec2);
-    const cTop = new THREE.Color(paletteHex[1] || 0xc9a6ff);
+    const cMain = new THREE.Color(paletteHex[0] || 0xff8ec2);
+    const cSub1 = new THREE.Color(paletteHex[1] || 0xc9a6ff);
 
     return new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
         uniforms: {
-            uColorMid: { value: cMid },
-            uColorTop: { value: cTop },
+            uColorMain: { value: cMain },
+            uColorSub1: { value: cSub1 },
             uOpacity: { value: 1.0 },
         },
         vertexShader: `
@@ -383,8 +501,8 @@ function createOuterHaloVeilMaterial(paletteHex) {
     `,
         fragmentShader: `
       precision mediump float;
-      uniform vec3 uColorMid;
-      uniform vec3 uColorTop;
+      uniform vec3 uColorMain;
+      uniform vec3 uColorSub1;
       uniform float uOpacity;
       varying vec3 vNormalView;
       varying vec3 vLocalPos;
@@ -393,11 +511,9 @@ function createOuterHaloVeilMaterial(paletteHex) {
         float ndotv = clamp(vNormalView.z, 0.0, 1.0);
         float mixFactor = clamp(vLocalPos.y * 0.5 + 0.5, 0.0, 1.0);
 
-        // 抽出カラーの淡いパステル＋白を混ぜたシアーなベール色
-        vec3 tint = mix(uColorMid, uColorTop, mixFactor);
-        vec3 veilCol = mix(tint, vec3(0.99, 0.99, 1.0), 0.62);
+        vec3 tint = mix(uColorMain, uColorSub1, mixFactor);
+        vec3 veilCol = mix(tint, vec3(0.99, 0.99, 1.0), 0.58);
 
-        // 外側の輪郭に向かってふんわり消える半透明（グリッドが透ける）
         float alpha = smoothstep(0.06, 0.68, ndotv) * 0.34 * uOpacity;
         gl_FragColor = vec4(veilCol, alpha);
       }
@@ -511,7 +627,6 @@ async function showCloudEmergingFromDepth(paletteHex) {
     outerVeilModel.traverse((child) => {
         if (child.isMesh) {
             if (isEyeMesh(child, box)) {
-                // ベール側の目メッシュは非表示にする
                 child.visible = false;
             } else {
                 child.material = outerVeilMaterial;
@@ -526,7 +641,6 @@ async function showCloudEmergingFromDepth(paletteHex) {
         buildFallbackEyes();
     }
 
-    // 奥（z = -2.4, scale = 0.22）から手前（z = 0, scale = 1.0）へ浮かび上がる初期値
     cloudRoot.position.set(0, -0.2, -2.4);
     cloudRoot.scale.setScalar(0.22);
 
