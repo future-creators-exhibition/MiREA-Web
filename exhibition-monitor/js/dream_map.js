@@ -42,6 +42,10 @@ const db = getFirestore(firebaseApp);
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
 const CLOUD_BASE_SIZE = 5.0;
 const WORLD_MAX_RADIUS = 165;
+const MAX_COLLECTED_DREAMS = 10;
+
+const STORAGE_COLLECTED_KEY = "mirea_yumet_collected_v1";
+const STORAGE_FAVORITES_KEY = "mirea_yumet_favorites_v1";
 
 let scene, camera, renderer, controls;
 let skyUniforms;
@@ -57,18 +61,62 @@ let hatchKeepOpenTimer = 0;
 
 let baseCloudTemplate = null;
 let cloudAvatars = [];
+let myCloudAvatar = null;
 let dreamClusters = [];
 let connectionLinesMesh = null;
 const clock = new THREE.Clock();
 
 const knownDocIds = new Set();
-const savedPocketIds = new Set();
 const otherDreamsPool = [];
 const sharedMistUniforms = [];
 let isInitialSnapshotLoaded = false;
-let toastTimeoutId = null;
+let bannerTimeoutId = null;
+
+// スマホUI・カメラモード状態
+let activeTab = "mirea"; // "mirea" | "yumet"
+let collectedDreams = []; // 最大10件 [{ id, imageUrl, colorCss }]
+let favoriteDreamIds = new Set();
+const prevMyAvatarPos = new THREE.Vector3();
+let hasPrevMyAvatarPos = false;
 
 const CHAT_SYMBOLS = ["♡", "♪", "✦", "✧", "☁"];
+
+function loadSavedBoxState() {
+    try {
+        const rawList = JSON.parse(
+            localStorage.getItem(STORAGE_COLLECTED_KEY) || "[]",
+        );
+        if (Array.isArray(rawList)) {
+            collectedDreams = rawList
+                .filter((item) => item && item.id && item.imageUrl)
+                .slice(0, MAX_COLLECTED_DREAMS);
+        }
+        const rawFavs = JSON.parse(
+            localStorage.getItem(STORAGE_FAVORITES_KEY) || "[]",
+        );
+        if (Array.isArray(rawFavs)) {
+            favoriteDreamIds = new Set(rawFavs);
+        }
+    } catch (e) {
+        collectedDreams = [];
+        favoriteDreamIds = new Set();
+    }
+}
+
+function saveBoxState() {
+    try {
+        localStorage.setItem(
+            STORAGE_COLLECTED_KEY,
+            JSON.stringify(collectedDreams),
+        );
+        localStorage.setItem(
+            STORAGE_FAVORITES_KEY,
+            JSON.stringify([...favoriteDreamIds]),
+        );
+    } catch (e) {
+        console.warn("Storage save notice:", e);
+    }
+}
 
 async function init() {
     const appEl = document.getElementById("world-app");
@@ -105,7 +153,7 @@ async function init() {
     controls.rotateSpeed = 0.75;
     controls.maxPolarAngle = Math.PI * 0.85;
     controls.minPolarAngle = Math.PI * 0.15;
-    controls.minDistance = 22;
+    controls.minDistance = 12;
     controls.maxDistance = 195;
     controls.target.set(0, 2.0, 0);
 
@@ -120,10 +168,12 @@ async function init() {
     };
 
     if (isExploreMode) {
+        loadSavedBoxState();
         appEl.classList.remove("is-monitor-mode");
         controls.enabled = true;
         camera.position.set(28, 12, 56);
         setupExploreUI();
+        renderBoxContents();
         startAutoCollectWander();
     } else {
         appEl.classList.add("is-monitor-mode");
@@ -189,9 +239,7 @@ async function initFirebaseSync() {
 
                 const isMine = Boolean(myDreamId && docId === myDreamId);
 
-                if (isMine && isExploreMode && dreamMeta.imageUrl) {
-                    addToPocket(dreamMeta, true, false);
-                } else if (!isMine && dreamMeta.imageUrl) {
+                if (!isMine && dreamMeta.imageUrl) {
                     otherDreamsPool.push(dreamMeta);
                 }
 
@@ -520,7 +568,6 @@ function createDreamMothershipUFO() {
     });
     const glassMat = createIridescentGlassDomeMaterial();
 
-    // 1. メインの大きなガラス球体ドーム（中に雲アバターがたくさん詰まる）
     const mainDomeRadius = 8.6;
     const mainDomeY = 6.2;
 
@@ -576,7 +623,6 @@ function createDreamMothershipUFO() {
     spireStar.position.y = mainDomeY + mainDomeRadius + 3.4;
     ufoGroup.add(spireStar);
 
-    // 2. UFOの円盤ボディ
     ufoDiscBody = new THREE.Group();
     ufoGroup.add(ufoDiscBody);
 
@@ -672,7 +718,6 @@ function createDreamMothershipUFO() {
         ufoDiscBody.add(subGroup);
     }
 
-    // 3. UFO下部の花びら型ランディングフィン＆発進コア
     const finCount = 6;
     for (let f = 0; f < finCount; f++) {
         const ang = (f / finCount) * Math.PI * 2 + Math.PI / 6;
@@ -731,7 +776,6 @@ function createDreamMothershipUFO() {
     ufoHatchLight.position.set(0, -8.5, 0);
     ufoGroup.add(ufoHatchLight);
 
-    // 4. UFOの周りを公転するパステルミニ惑星
     const planetSpecs = [
         {
             r: 1.55,
@@ -815,9 +859,6 @@ function createDreamMothershipUFO() {
     }
 }
 
-// ==========================================
-//  上のガラス球体ドーム内に「雲アバター」をぎっしり詰める
-// ==========================================
 function populateUfoDomeClouds() {
     ufoContainedClouds = [];
     const domeCenterY = 6.0;
@@ -929,9 +970,6 @@ function createFallbackCloudMesh() {
     return group;
 }
 
-// ==========================================
-//  体験者アバター用の「モヤ（霧）グラデーション」内部シェーダー
-// ==========================================
 function createInnerMistBlobMaterial(paletteHex) {
     const col1 = new THREE.Color(paletteHex[0] || 0xff8ec2);
     const col2 = new THREE.Color(paletteHex[1] || 0xc9a6ff);
@@ -994,9 +1032,6 @@ function createInnerMistBlobMaterial(paletteHex) {
     });
 }
 
-// ==========================================
-//  体験者アバター用の「すりガラスの膜」シェーダー
-// ==========================================
 function createOuterFrostedMembraneMaterial(tintColor, isMine) {
     return new THREE.ShaderMaterial({
         uniforms: {
@@ -1312,7 +1347,7 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
     wrapper.position.set(posX, posY, posZ);
     scene.add(wrapper);
 
-    cloudAvatars.push({
+    const avatarObj = {
         mesh: wrapper,
         bubbleSprite,
         dreamMeta,
@@ -1328,12 +1363,14 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
         baseY: posY,
         chatTimer: 0,
         chatPartner: null,
-    });
+    };
+
+    cloudAvatars.push(avatarObj);
+    if (isMine) {
+        myCloudAvatar = avatarObj;
+    }
 }
 
-// ==========================================
-//  アップロード完了時：UFOの下部ハッチから1体ずつビーム降下して飛び立つ
-// ==========================================
 function spawnCloudFromUfoBottom(
     tintHexColor = 0xff8ec2,
     dreamMeta = null,
@@ -1368,7 +1405,7 @@ function spawnCloudFromUfoBottom(
         Math.cos(spreadAngle) * targetDist,
     );
 
-    cloudAvatars.push({
+    const avatarObj = {
         mesh: wrapper,
         bubbleSprite,
         dreamMeta,
@@ -1388,72 +1425,235 @@ function spawnCloudFromUfoBottom(
         baseY: targetHeight,
         chatTimer: 0,
         chatPartner: null,
-    });
+    };
+
+    cloudAvatars.push(avatarObj);
+    if (isMine) {
+        myCloudAvatar = avatarObj;
+    }
 }
 
+// ==========================================
+//  体験者スマホUI（mirea / yumet 切り替え・ボックス開閉）
+// ==========================================
 function setupExploreUI() {
-    const drawer = document.getElementById("pocket-drawer");
-    document.getElementById("btn-pocket")?.addEventListener("click", () => {
-        drawer.classList.add("is-open");
-    });
-    document
-        .getElementById("btn-close-drawer")
-        ?.addEventListener("click", () => {
-            drawer.classList.remove("is-open");
-        });
+    const tabMireaBtn = document.getElementById("tab-mirea");
+    const tabYumetBtn = document.getElementById("tab-yumet");
+    const openBoxBtn = document.getElementById("btn-open-box");
+    const closeBoxBtn = document.getElementById("btn-close-box");
+    const boxBackdrop = document.getElementById("box-backdrop");
+
+    tabMireaBtn?.addEventListener("click", () => switchExploreTab("mirea"));
+    tabYumetBtn?.addEventListener("click", () => switchExploreTab("yumet"));
+
+    openBoxBtn?.addEventListener("click", () => openBoxSheet());
+    closeBoxBtn?.addEventListener("click", () => closeBoxSheet());
+    boxBackdrop?.addEventListener("click", () => closeBoxSheet());
 }
 
+function switchExploreTab(tabName) {
+    if (activeTab === tabName) return;
+    activeTab = tabName;
+
+    const appEl = document.getElementById("world-app");
+    const tabMireaBtn = document.getElementById("tab-mirea");
+    const tabYumetBtn = document.getElementById("tab-yumet");
+
+    if (tabName === "mirea") {
+        appEl.classList.remove("is-tab-yumet");
+        appEl.classList.add("is-tab-mirea");
+        tabMireaBtn?.classList.add("is-active");
+        tabYumetBtn?.classList.remove("is-active");
+        closeBoxSheet();
+
+        // ミレア全体を見渡せる自由操作に戻す
+        controls.touches = {
+            ONE: THREE.TOUCH.PAN,
+            TWO: THREE.TOUCH.DOLLY_ROTATE,
+        };
+        controls.mouseButtons = {
+            LEFT: THREE.MOUSE.PAN,
+            MIDDLE: THREE.MOUSE.DOLLY,
+            RIGHT: THREE.MOUSE.ROTATE,
+        };
+        controls.minDistance = 22;
+        controls.maxDistance = 195;
+        controls.target.set(0, 2.0, 0);
+        camera.position.set(28, 12, 56);
+        hasPrevMyAvatarPos = false;
+    } else {
+        appEl.classList.remove("is-tab-mirea");
+        appEl.classList.add("is-tab-yumet");
+        tabMireaBtn?.classList.remove("is-active");
+        tabYumetBtn?.classList.add("is-active");
+
+        // 自分のユメットを中心に回転して眺められるように設定
+        controls.touches = {
+            ONE: THREE.TOUCH.ROTATE,
+            TWO: THREE.TOUCH.DOLLY_ROTATE,
+        };
+        controls.mouseButtons = {
+            LEFT: THREE.MOUSE.ROTATE,
+            MIDDLE: THREE.MOUSE.DOLLY,
+            RIGHT: THREE.MOUSE.PAN,
+        };
+        controls.minDistance = 9;
+        controls.maxDistance = 42;
+
+        if (myCloudAvatar) {
+            const p = myCloudAvatar.mesh.position;
+            controls.target.copy(p);
+            camera.position.set(p.x + 2.5, p.y + 3.2, p.z + 13.5);
+            prevMyAvatarPos.copy(p);
+            hasPrevMyAvatarPos = true;
+        }
+    }
+}
+
+function openBoxSheet() {
+    const sheet = document.getElementById("box-sheet");
+    const backdrop = document.getElementById("box-backdrop");
+    const openBoxBtn = document.getElementById("btn-open-box");
+
+    sheet?.classList.add("is-open");
+    backdrop?.classList.add("is-open");
+    openBoxBtn?.classList.remove("has-new");
+    renderBoxContents();
+}
+
+function closeBoxSheet() {
+    const sheet = document.getElementById("box-sheet");
+    const backdrop = document.getElementById("box-backdrop");
+
+    sheet?.classList.remove("is-open");
+    backdrop?.classList.remove("is-open");
+}
+
+function showCollectBanner() {
+    const banner = document.getElementById("collect-banner");
+    const openBoxBtn = document.getElementById("btn-open-box");
+    if (!banner) return;
+
+    banner.classList.add("is-visible");
+    openBoxBtn?.classList.add("has-new");
+
+    if (bannerTimeoutId) clearTimeout(bannerTimeoutId);
+    bannerTimeoutId = setTimeout(() => {
+        banner.classList.remove("is-visible");
+    }, 3600);
+}
+
+// ユメットが勝手に他の夢を集めてくる処理（最大10個まで）
 function startAutoCollectWander() {
     setInterval(() => {
+        if (collectedDreams.length >= MAX_COLLECTED_DREAMS) return;
+
+        const existingIds = new Set(collectedDreams.map((d) => d.id));
         const uncollected = otherDreamsPool.filter(
-            (m) => !savedPocketIds.has(m.id),
+            (m) => m.imageUrl && !existingIds.has(m.id),
         );
         if (uncollected.length === 0) return;
 
         const picked =
             uncollected[Math.floor(Math.random() * uncollected.length)];
-        addToPocket(picked, false, true);
+        addCollectedDream(picked, true);
     }, 8500);
 }
 
-function showCollectToast(colorCss) {
-    const toast = document.getElementById("collect-toast");
-    const dot = document.getElementById("collect-toast-dot");
-    if (!toast || !dot) return;
+function addCollectedDream(meta, notify = true) {
+    if (!meta || !meta.id || !meta.imageUrl) return;
+    if (collectedDreams.length >= MAX_COLLECTED_DREAMS) return;
+    if (collectedDreams.some((d) => d.id === meta.id)) return;
 
-    dot.style.backgroundColor = colorCss || "#ff8ec2";
-    toast.classList.add("is-visible");
+    collectedDreams.unshift({
+        id: meta.id,
+        imageUrl: meta.imageUrl,
+        colorCss: meta.colorCss || "#ff8ec2",
+    });
 
-    if (toastTimeoutId) clearTimeout(toastTimeoutId);
-    toastTimeoutId = setTimeout(() => {
-        toast.classList.remove("is-visible");
-    }, 3000);
+    if (collectedDreams.length > MAX_COLLECTED_DREAMS) {
+        collectedDreams = collectedDreams.slice(0, MAX_COLLECTED_DREAMS);
+    }
+
+    saveBoxState();
+    renderBoxContents();
+
+    if (notify) {
+        showCollectBanner();
+    }
 }
 
-function addToPocket(meta, isSelf = false, notify = true) {
-    if (!meta || !meta.id || !meta.imageUrl || savedPocketIds.has(meta.id))
-        return;
-    savedPocketIds.add(meta.id);
+function toggleFavoriteDream(dreamId) {
+    if (favoriteDreamIds.has(dreamId)) {
+        favoriteDreamIds.delete(dreamId);
+    } else {
+        favoriteDreamIds.add(dreamId);
+    }
+    saveBoxState();
+}
 
-    const countEl = document.getElementById("pocket-count");
-    if (countEl) countEl.textContent = String(savedPocketIds.size);
+function renderBoxContents() {
+    const count = Math.min(collectedDreams.length, MAX_COLLECTED_DREAMS);
+    const percent = Math.round((count / MAX_COLLECTED_DREAMS) * 100);
+
+    const percentEl = document.getElementById("cloud-meter-percent");
+    if (percentEl) {
+        percentEl.textContent = `${percent}%`;
+    }
+
+    // 雲SVG(高さ140)の塗り領域を下からpercent%分だけ引き上げる
+    const fillRect = document.getElementById("cloud-meter-fill-rect");
+    if (fillRect) {
+        const yOffset = 140 - (140 * percent) / 100;
+        fillRect.setAttribute("y", String(yOffset));
+    }
 
     const grid = document.getElementById("pocket-grid");
     if (!grid) return;
 
-    const item = document.createElement("div");
-    item.className = "pocket-item";
-    item.innerHTML = `
-    <img src="${meta.imageUrl}" alt="" />
-    <span class="pocket-item__tag">
-      <span class="pocket-item__dot" style="background:${meta.colorCss}"></span>
-      ${isSelf ? "あなたの夢" : "出会った記憶"}
-    </span>
-  `;
-    grid.prepend(item);
+    grid.innerHTML = "";
 
-    if (notify && !isSelf) {
-        showCollectToast(meta.colorCss);
+    if (collectedDreams.length === 0) {
+        const emptyMsg = document.createElement("p");
+        emptyMsg.className = "pocket-grid__empty";
+        emptyMsg.textContent =
+            "ユメットがミレアの空を旅しています。新しい夢を持ち帰るまで少し待ってみましょう。";
+        grid.appendChild(emptyMsg);
+        return;
+    }
+
+    for (const itemData of collectedDreams) {
+        const isFav = favoriteDreamIds.has(itemData.id);
+        const card = document.createElement("div");
+        card.className = "pocket-item";
+
+        const img = document.createElement("img");
+        img.src = itemData.imageUrl;
+        img.alt = "出会った夢";
+        img.loading = "lazy";
+
+        const favBtn = document.createElement("button");
+        favBtn.type = "button";
+        favBtn.className = `pocket-item__fav-btn${isFav ? " is-favorited" : ""}`;
+        favBtn.setAttribute("aria-label", "お気に入り登録");
+        favBtn.innerHTML = `
+            <svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+                <path d="M12 2.4L14.92 8.32L21.45 9.27L16.72 13.88L17.84 20.38L12 17.31L6.16 20.38L7.28 13.88L2.55 9.27L9.08 8.32L12 2.4Z" />
+            </svg>
+        `;
+
+        favBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleFavoriteDream(itemData.id);
+            favBtn.classList.toggle(
+                "is-favorited",
+                favoriteDreamIds.has(itemData.id),
+            );
+        });
+
+        card.appendChild(img);
+        card.appendChild(favBtn);
+        grid.appendChild(card);
     }
 }
 
@@ -1526,6 +1726,21 @@ function animate() {
     updateCloudAvatars(delta, elapsed);
 
     if (isExploreMode) {
+        // yumetタブ選択時は自分のユメットの移動に合わせてカメラも追従
+        if (activeTab === "yumet" && myCloudAvatar) {
+            const currPos = myCloudAvatar.mesh.position;
+            if (hasPrevMyAvatarPos) {
+                const dx = currPos.x - prevMyAvatarPos.x;
+                const dy = currPos.y - prevMyAvatarPos.y;
+                const dz = currPos.z - prevMyAvatarPos.z;
+                camera.position.x += dx;
+                camera.position.y += dy;
+                camera.position.z += dz;
+            }
+            controls.target.lerp(currPos, 0.25);
+            prevMyAvatarPos.copy(currPos);
+            hasPrevMyAvatarPos = true;
+        }
         controls.update();
     } else {
         camera.position.set(
@@ -1692,11 +1907,12 @@ function updateCloudAvatars(delta, elapsed) {
                     a.chatPartner = b;
                     b.chatPartner = a;
 
+                    // 自分のユメットがすれ違った相手の夢を勝手に持ち帰る（最大10個）
                     if (isExploreMode) {
                         if (a.isMine && b.dreamMeta) {
-                            addToPocket(b.dreamMeta, false, true);
+                            addCollectedDream(b.dreamMeta, true);
                         } else if (b.isMine && a.dreamMeta) {
-                            addToPocket(a.dreamMeta, false, true);
+                            addCollectedDream(a.dreamMeta, true);
                         }
                     }
                 }

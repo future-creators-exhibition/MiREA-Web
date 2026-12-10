@@ -18,43 +18,190 @@
         </script>
     </head>
     <body>
-        <div id="world-app" class="world-app is-monitor-mode">
+        <div id="world-app" class="world-app is-monitor-mode is-tab-mirea">
             <div id="canvas-container" class="canvas-container"></div>
 
-            <!-- 体験者スマホ（?mode=explore）でのみ表示されるUI -->
-            <header class="hud-header">
-                <div class="hud-brand">
-                    <span class="hud-brand__title">MiREA</span>
-                    <span class="hud-brand__sub"
-                        >あなたの夢雲が記憶を集めています</span
-                    >
-                </div>
-                <div class="hud-actions">
-                    <button id="btn-pocket" class="hud-btn" type="button">
-                        持ち物 (<span id="pocket-count">0</span>)
-                    </button>
-                </div>
-            </header>
-
-            <!-- 新しい記憶が勝手に持ち物に入ったときの通知トースト -->
-            <div id="collect-toast" class="collect-toast" aria-live="polite">
-                <span class="collect-toast__dot" id="collect-toast-dot"></span>
-                <span class="collect-toast__text"
-                    >夢雲が新しい記憶を持ち帰りました</span
-                >
+            <!-- 上部通知バナー（あなたのユメットが新しい夢を持ってきました） -->
+            <div
+                id="collect-banner"
+                class="collect-banner"
+                role="status"
+                aria-live="polite"
+            >
+                あなたのユメットが新しい夢を持ってきました
             </div>
 
-            <!-- 持ち物（自分の雲が勝手に集めてきた記憶）ドロワー -->
-            <aside id="pocket-drawer" class="pocket-drawer">
-                <div class="pocket-drawer__header">
-                    <h2>持ち物・集まった記憶</h2>
-                    <button id="btn-close-drawer" class="hud-btn" type="button">
-                        閉じる
+            <!-- 下部モード切り替えピル（左: mirea / 右: yumet） -->
+            <nav class="mode-switcher" aria-label="表示モード切り替え">
+                <div class="mode-switcher__pill">
+                    <span
+                        class="mode-switcher__thumb"
+                        aria-hidden="true"
+                    ></span>
+                    <button
+                        type="button"
+                        id="tab-mirea"
+                        class="mode-switcher__btn is-active"
+                        data-tab="mirea"
+                    >
+                        mirea
+                    </button>
+                    <button
+                        type="button"
+                        id="tab-yumet"
+                        class="mode-switcher__btn"
+                        data-tab="yumet"
+                    >
+                        yumet
                     </button>
                 </div>
-                <p class="pocket-drawer__hint">
-                    あなたの夢雲が空を旅して他の雲とすれ違うと、相手の記憶が持ち物に届きます。
-                </p>
+            </nav>
+
+            <!-- yumetタブ選択時に表示される下部白いボックスドック -->
+            <div class="yumet-dock" id="yumet-dock">
+                <div class="yumet-dock__bar"></div>
+                <button
+                    type="button"
+                    id="btn-open-box"
+                    class="yumet-dock__box-btn"
+                    aria-label="集めた夢のボックスを開く"
+                >
+                    <svg
+                        class="box-line-icon"
+                        viewBox="0 0 36 36"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                    >
+                        <path
+                            d="M18 4.5L30 11.2V24.8L18 31.5L6 24.8V11.2L18 4.5Z"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linejoin="round"
+                        />
+                        <path
+                            d="M6 11.2L18 17.8L30 11.2"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linejoin="round"
+                        />
+                        <path
+                            d="M18 17.8V31.5"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                        />
+                        <path
+                            d="M12.2 7.8L24.2 14.4"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                            stroke-linecap="round"
+                        />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- 持ち物ボトムシート（背景オーバーレイ） -->
+            <div class="box-backdrop" id="box-backdrop"></div>
+
+            <!-- 持ち物ボトムシート本体 -->
+            <aside
+                id="box-sheet"
+                class="box-sheet"
+                aria-label="これまで出会った夢たち"
+            >
+                <div class="box-sheet__top">
+                    <button
+                        type="button"
+                        id="btn-close-box"
+                        class="box-sheet__close-btn"
+                        aria-label="ボックスを閉じる"
+                    >
+                        <svg
+                            class="box-line-icon"
+                            viewBox="0 0 36 36"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                        >
+                            <path
+                                d="M18 4.5L30 11.2V24.8L18 31.5L6 24.8V11.2L18 4.5Z"
+                                stroke="currentColor"
+                                stroke-width="1.8"
+                                stroke-linejoin="round"
+                            />
+                            <path
+                                d="M6 11.2L18 17.8L30 11.2"
+                                stroke="currentColor"
+                                stroke-width="1.8"
+                                stroke-linejoin="round"
+                            />
+                            <path
+                                d="M18 17.8V31.5"
+                                stroke="currentColor"
+                                stroke-width="1.8"
+                                stroke-linecap="round"
+                            />
+                            <path
+                                d="M12.2 7.8L24.2 14.4"
+                                stroke="currentColor"
+                                stroke-width="1.6"
+                                stroke-linecap="round"
+                            />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- 雲型パーセンテージメーター（最大10個 = 100%） -->
+                <div class="cloud-meter" aria-label="夢の収集達成率">
+                    <svg
+                        class="cloud-meter__svg"
+                        viewBox="0 0 220 140"
+                        xmlns="http://www.w3.org/2000/svg"
+                    >
+                        <defs>
+                            <clipPath id="yumet-cloud-clip">
+                                <path
+                                    d="M54 128H168C192.301 128 212 108.301 212 84C212 61.367 194.933 42.735 172.97 40.281C165.657 22.521 148.187 10 127.8 10C102.671 10 81.981 28.918 79.288 53.285C75.736 51.72 71.812 50.85 67.68 50.85C51.95 50.85 39.2 63.6 39.2 79.33C39.2 80.52 39.273 81.693 39.415 82.845C25.195 87.345 14.8 100.64 14.8 116.4C14.8 122.806 19.994 128 26.4 128H54Z"
+                                />
+                            </clipPath>
+                            <linearGradient
+                                id="yumet-cloud-fill-grad"
+                                x1="0%"
+                                y1="100%"
+                                x2="100%"
+                                y2="0%"
+                            >
+                                <stop offset="0%" stop-color="#c3c4d4" />
+                                <stop offset="55%" stop-color="#c7bde0" />
+                                <stop offset="100%" stop-color="#d7c2e8" />
+                            </linearGradient>
+                        </defs>
+
+                        <!-- ベースの雲シルエット -->
+                        <path
+                            d="M54 128H168C192.301 128 212 108.301 212 84C212 61.367 194.933 42.735 172.97 40.281C165.657 22.521 148.187 10 127.8 10C102.671 10 81.981 28.918 79.288 53.285C75.736 51.72 71.812 50.85 67.68 50.85C51.95 50.85 39.2 63.6 39.2 79.33C39.2 80.52 39.273 81.693 39.415 82.845C25.195 87.345 14.8 100.64 14.8 116.4C14.8 122.806 19.994 128 26.4 128H54Z"
+                            fill="#dcdfe8"
+                        />
+
+                        <!-- 集めた割合に応じて下から満ちる塗り -->
+                        <g clip-path="url(#yumet-cloud-clip)">
+                            <rect
+                                id="cloud-meter-fill-rect"
+                                x="0"
+                                y="140"
+                                width="220"
+                                height="140"
+                                fill="url(#yumet-cloud-fill-grad)"
+                            />
+                        </g>
+                    </svg>
+                    <span class="cloud-meter__percent" id="cloud-meter-percent"
+                        >0%</span
+                    >
+                </div>
+
+                <p class="box-sheet__subtitle">これまで出会った夢たち</p>
+
+                <!-- 集めた夢の2列グリッド（最大10枚） -->
                 <div id="pocket-grid" class="pocket-grid"></div>
             </aside>
         </div>
