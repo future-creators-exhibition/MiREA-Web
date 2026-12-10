@@ -52,7 +52,17 @@ let isCloudReady = false;
 let cachedCloudTemplate = null;
 let sharedWebGL = null;
 
-// WebGLRendererとモデルを事前準備して表示時のカクつきを防ぐ
+// スワイプ追従を3D空間内で60fps補間するための状態値
+const swipePhysics = {
+    targetY: 0,
+    currentY: 0,
+    targetScale: 1,
+    currentScale: 1,
+    targetOpacity: 1,
+    currentOpacity: 1,
+    isLaunched: false,
+};
+
 function initThreeEngine() {
     const canvas = document.getElementById("cloud-character-canvas");
     if (!canvas || typeof THREE === "undefined") return;
@@ -66,8 +76,7 @@ function initThreeEngine() {
         antialias: true,
         powerPreference: "high-performance",
     });
-    // スマホで重くならないようピクセル比を抑制
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height, false);
 
     const scene = new THREE.Scene();
@@ -83,6 +92,7 @@ function initThreeEngine() {
         camera,
         cloudRoot,
         animFrameId: null,
+        cloudMaterial: null,
     };
 
     if (THREE.GLTFLoader) {
@@ -119,7 +129,6 @@ function setupPhotoPicker() {
     const photoInput = document.getElementById("dream-photo-input");
     const uploadStage = document.getElementById("upload-stage");
     const cloudReleaseStage = document.getElementById("cloud-release-stage");
-    const cloudActor = document.getElementById("cloud-swipe-actor");
 
     if (!photoInput) return;
 
@@ -142,9 +151,14 @@ function setupPhotoPicker() {
         cloudReleaseStage.classList.remove("is-launched");
         cloudReleaseStage.classList.add("is-active");
 
-        cloudActor.style.transition = "none";
-        cloudActor.style.transform = "translateY(0) scale(1)";
-        cloudActor.style.opacity = "1";
+        // スワイプ物理状態をリセット
+        swipePhysics.targetY = 0;
+        swipePhysics.currentY = 0;
+        swipePhysics.targetScale = 1;
+        swipePhysics.currentScale = 1;
+        swipePhysics.targetOpacity = 1;
+        swipePhysics.currentOpacity = 1;
+        swipePhysics.isLaunched = false;
 
         showCloudEmergingFromDepth(paletteHex);
     });
@@ -165,7 +179,7 @@ function updateAmbientGlow(paletteHex) {
     }
 }
 
-// 写真を極限までぼかして平均化した「モヤ色（3色）」を抽出
+// 彩度をしっかり保ったまま、写真の3ゾーンから鮮やかで透明感のある色を抽出
 function processSelectedPhoto(file) {
     return new Promise((resolve) => {
         const reader = new FileReader();
@@ -198,11 +212,8 @@ function processSelectedPhoto(file) {
                     blurSize,
                 ).data;
 
-                const pickBlurredZoneColor = (
-                    startRow,
-                    endRow,
-                    fallbackRgb,
-                ) => {
+                // 彩度が低いピクセルの重みを下げ、鮮やかな色の彩度をブーストして抽出
+                const pickVividZoneColor = (startRow, endRow, fallbackRgb) => {
                     let sumR = 0,
                         sumG = 0,
                         sumB = 0,
@@ -217,7 +228,8 @@ function processSelectedPhoto(file) {
                             const max = Math.max(r, g, b);
                             const min = Math.min(r, g, b);
                             const sat = max === 0 ? 0 : (max - min) / max;
-                            const weight = 0.4 + sat * 1.8;
+                            // 彩度の高い色を優先的に拾う
+                            const weight = 0.15 + Math.pow(sat, 1.5) * 4.0;
 
                             sumR += r * weight;
                             sumG += g * weight;
@@ -238,15 +250,28 @@ function processSelectedPhoto(file) {
                     const avgG = sumG / weightTotal;
                     const avgB = sumB / weightTotal;
 
-                    const softR = Math.round(avgR * 0.8 + 255 * 0.2);
-                    const softG = Math.round(avgG * 0.8 + 255 * 0.2);
-                    const softB = Math.round(avgB * 0.8 + 255 * 0.2);
-                    return (softR << 16) | (softG << 8) | softB;
+                    // 平均化による彩度低下を防ぐため、平均輝度からの差分を1.35倍にブースト
+                    const lum = (avgR + avgG + avgB) / 3;
+                    const boost = 1.35;
+                    const vividR = Math.min(
+                        255,
+                        Math.max(0, Math.round(lum + (avgR - lum) * boost)),
+                    );
+                    const vividG = Math.min(
+                        255,
+                        Math.max(0, Math.round(lum + (avgG - lum) * boost)),
+                    );
+                    const vividB = Math.min(
+                        255,
+                        Math.max(0, Math.round(lum + (avgB - lum) * boost)),
+                    );
+
+                    return (vividR << 16) | (vividG << 8) | vividB;
                 };
 
-                const colTop = pickBlurredZoneColor(0, 4, [201, 166, 255]);
-                const colMid = pickBlurredZoneColor(4, 8, [255, 142, 194]);
-                const colBot = pickBlurredZoneColor(8, 12, [255, 224, 150]);
+                const colTop = pickVividZoneColor(0, 4, [201, 166, 255]);
+                const colMid = pickVividZoneColor(4, 8, [255, 142, 194]);
+                const colBot = pickVividZoneColor(8, 12, [255, 224, 150]);
 
                 const hexNum = colMid;
                 const cssHex = `#${hexNum.toString(16).padStart(6, "0")}`;
@@ -264,23 +289,20 @@ function processSelectedPhoto(file) {
     });
 }
 
-// 軽量化した抽出3色シェーダー（mediump でスマホGPU負荷を軽減）
-function createExtractedCloudMaterial(paletteHex) {
+// ミレアの世界と同じ「中心がふんわり色づき、外周に向かって半透明の白オーラに溶ける」シェーダー
+function createMireaTranslucentCloudMaterial(paletteHex) {
     const cMid = new THREE.Color(paletteHex[0] || 0xff8ec2);
     const cTop = new THREE.Color(paletteHex[1] || 0xc9a6ff);
     const cBot = new THREE.Color(paletteHex[2] || 0xffe49e);
 
-    const cDeep = cTop.clone().multiplyScalar(0.32);
-    const cCenterGlow = cBot.clone().lerp(new THREE.Color(0xfff59e), 0.5);
-
     return new THREE.ShaderMaterial({
         transparent: true,
+        depthWrite: false,
         uniforms: {
             uColorMid: { value: cMid },
             uColorTop: { value: cTop },
             uColorBot: { value: cBot },
-            uColorDeep: { value: cDeep },
-            uColorCenter: { value: cCenterGlow },
+            uOpacity: { value: 1.0 },
         },
         vertexShader: `
       precision mediump float;
@@ -297,32 +319,31 @@ function createExtractedCloudMaterial(paletteHex) {
       uniform vec3 uColorMid;
       uniform vec3 uColorTop;
       uniform vec3 uColorBot;
-      uniform vec3 uColorDeep;
-      uniform vec3 uColorCenter;
+      uniform float uOpacity;
       varying vec3 vNormalView;
       varying vec3 vLocalPos;
 
       void main() {
+        // 正面ほど1.0、輪郭（エッジ）ほど0.0になるフレネル係数
         float ndotv = clamp(vNormalView.z, 0.0, 1.0);
-        float radial = length(vLocalPos.xy);
-        float heightFactor = clamp(vLocalPos.y * 0.5 + 0.5, 0.0, 1.0);
-        float sideFactor = clamp(-vLocalPos.x * 0.45 + 0.5, 0.0, 1.0);
 
-        vec3 gradCol = mix(uColorBot, uColorMid, smoothstep(0.15, 0.65, heightFactor));
-        gradCol = mix(gradCol, uColorTop, smoothstep(0.55, 0.95, heightFactor));
+        // 3色がモデルの丸みに沿って柔らかく溶け合うグラデーション
+        float gradMix1 = clamp(vLocalPos.x * 0.45 + vLocalPos.y * 0.35 + 0.5, 0.0, 1.0);
+        float gradMix2 = clamp(-vLocalPos.x * 0.35 + vLocalPos.y * 0.55 + 0.5, 0.0, 1.0);
 
-        float deepMask = smoothstep(0.35, 0.95, radial) * smoothstep(0.25, 0.85, sideFactor);
-        gradCol = mix(gradCol, uColorDeep, deepMask * 0.72);
+        vec3 bodyCol = mix(uColorBot, uColorMid, gradMix1);
+        bodyCol = mix(bodyCol, uColorTop, gradMix2 * 0.75);
 
-        float centerHighlight = smoothstep(0.45, 0.96, ndotv) * (1.0 - smoothstep(0.1, 0.85, radial));
-        gradCol = mix(gradCol, uColorCenter, centerHighlight * 0.85);
+        // 内側のコア部分は彩度をしっかり保ち、外周に向かって半透明の乳白オーラへ変化
+        float innerCore = smoothstep(0.32, 0.88, ndotv);
+        vec3 outerAura = mix(bodyCol, vec3(0.98, 0.98, 1.0), 0.68);
+        vec3 finalCol = mix(outerAura, bodyCol, innerCore);
 
-        float rimSoft = 1.0 - smoothstep(0.12, 0.52, ndotv);
-        vec3 whiteHalo = vec3(0.97, 0.97, 1.0);
-        vec3 finalCol = mix(gradCol, whiteHalo, rimSoft * 0.78);
+        // 輪郭のアルファ値を滑らかに0へ落とし、背景グリッドが透ける半透明感を作る
+        float edgeAlpha = smoothstep(0.04, 0.48, ndotv);
+        float finalAlpha = mix(0.0, 0.88, edgeAlpha) * uOpacity;
 
-        float alpha = smoothstep(0.02, 0.28, ndotv);
-        gl_FragColor = vec4(finalCol, mix(0.88, 0.98, alpha));
+        gl_FragColor = vec4(finalCol, finalAlpha);
       }
     `,
     });
@@ -356,7 +377,6 @@ function showCloudEmergingFromDepth(paletteHex) {
         sharedWebGL.animFrameId = null;
     }
 
-    // 前回のモデルやマテリアルをクリーンアップ
     while (cloudRoot.children.length > 0) {
         cloudRoot.remove(cloudRoot.children[0]);
     }
@@ -364,8 +384,13 @@ function showCloudEmergingFromDepth(paletteHex) {
     cloudRoot.position.set(0, -0.25, -8.5);
     cloudRoot.scale.setScalar(0.08);
 
-    const cloudMaterial = createExtractedCloudMaterial(paletteHex);
-    const pureWhiteEyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const cloudMaterial = createMireaTranslucentCloudMaterial(paletteHex);
+    sharedWebGL.cloudMaterial = cloudMaterial;
+    const pureWhiteEyeMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95,
+    });
 
     let leftEye = null;
     let rightEye = null;
@@ -393,7 +418,6 @@ function showCloudEmergingFromDepth(paletteHex) {
     const applyModelToScene = (rawScene) => {
         const model = rawScene.clone(true);
 
-        // 反対側の正面を向くように -Math.PI / 2 に設定
         model.rotation.y = -Math.PI / 2;
         model.updateMatrixWorld(true);
 
@@ -446,24 +470,42 @@ function showCloudEmergingFromDepth(paletteHex) {
 
     isCloudReady = true;
     const startTime = performance.now();
-    const emergeDuration = 750; // 奥から手前へ出てくる時間（ms）
+    const emergeDuration = 750;
 
     const animate = (now) => {
         sharedWebGL.animFrameId = requestAnimationFrame(animate);
         const t = (now - startTime) * 0.001;
 
+        // 奥から手前への出現イージング
         const rawProgress = Math.min(1, (now - startTime) / emergeDuration);
         const easeOut = 1 - Math.pow(1 - rawProgress, 3);
 
+        // スワイプ物理値の毎フレーム滑らか補間（Lerp）
+        const lerpSpeed = swipePhysics.isLaunched ? 0.14 : 0.24;
+        swipePhysics.currentY +=
+            (swipePhysics.targetY - swipePhysics.currentY) * lerpSpeed;
+        swipePhysics.currentScale +=
+            (swipePhysics.targetScale - swipePhysics.currentScale) * lerpSpeed;
+        swipePhysics.currentOpacity +=
+            (swipePhysics.targetOpacity - swipePhysics.currentOpacity) *
+            lerpSpeed;
+
         const zPos = -8.5 * (1 - easeOut);
-        const baseScale = Math.max(0.05, easeOut);
+        const baseScale = Math.max(0.05, easeOut) * swipePhysics.currentScale;
         const floatY = Math.sin(t * 2.4) * 0.12 * easeOut;
         const emergeOffsetY = -0.25 * (1 - easeOut);
 
-        cloudRoot.position.set(0, emergeOffsetY + floatY, zPos);
+        cloudRoot.position.set(
+            0,
+            emergeOffsetY + floatY + swipePhysics.currentY,
+            zPos,
+        );
         cloudRoot.scale.setScalar(baseScale);
         cloudRoot.rotation.z = Math.sin(t * 1.4) * 0.035;
         cloudRoot.rotation.y = Math.sin(t * 1.1) * 0.08;
+
+        cloudMaterial.uniforms.uOpacity.value = swipePhysics.currentOpacity;
+        pureWhiteEyeMat.opacity = 0.95 * swipePhysics.currentOpacity;
 
         if (leftEye && rightEye) {
             const blinkCycle = t % 3.2;
@@ -481,11 +523,18 @@ function showCloudEmergingFromDepth(paletteHex) {
         }
 
         if (shadowEl) {
-            const shadowScale = easeOut * (1 - floatY * 0.65);
-            shadowEl.style.transform = `scale3d(${Math.max(0.1, shadowScale).toFixed(3)}, 1, 1)`;
-            shadowEl.style.opacity = (easeOut * (0.85 - floatY * 0.8)).toFixed(
-                2,
+            const swipeProgress = Math.min(
+                1,
+                Math.max(0, swipePhysics.currentY / 3.2),
             );
+            const shadowScale =
+                easeOut * (1 - floatY * 0.65) * (1 - swipeProgress * 0.5);
+            shadowEl.style.transform = `scale3d(${Math.max(0.1, shadowScale).toFixed(3)}, 1, 1)`;
+            shadowEl.style.opacity = (
+                easeOut *
+                (0.85 - floatY * 0.8) *
+                (1 - swipeProgress * 1.3)
+            ).toFixed(2);
         }
 
         renderer.render(scene, camera);
@@ -494,50 +543,49 @@ function showCloudEmergingFromDepth(paletteHex) {
     sharedWebGL.animFrameId = requestAnimationFrame(animate);
 }
 
-// 【STEP 2 → 3】生まれた雲を上の空へスワイプする操作
+// 【STEP 2 → 3】CSSではなく3D座標を直接操作して60fpsで滑らかにスワイプする
 function setupCloudSwipeGesture() {
     const actor = document.getElementById("cloud-swipe-actor");
-    const shadowEl = document.getElementById("cloud-floor-shadow");
     let startY = 0;
-    let currentY = 0;
+    let lastDiffY = 0;
     let isDragging = false;
 
     const onDown = (clientY) => {
-        if (!isCloudReady || isSubmitting) return;
+        if (!isCloudReady || isSubmitting || swipePhysics.isLaunched) return;
         isDragging = true;
         startY = clientY;
-        currentY = 0;
-        actor.style.transition = "none";
+        lastDiffY = 0;
     };
 
     const onMove = (clientY) => {
         if (!isDragging) return;
-        const diffY = clientY - startY;
-        currentY = diffY < 0 ? diffY : diffY * 0.2;
-        const progress = Math.min(1, Math.max(0, -currentY / 260));
-        const scale = 1 - progress * 0.35;
-        actor.style.transform = `translate3d(0, ${currentY}px, 0) scale(${scale})`;
+        lastDiffY = clientY - startY;
+        // 画面ピクセルの上スワイプを3D空間のY座標（上方向がプラス）へ滑らかに変換
+        const clampedPx = lastDiffY < 0 ? lastDiffY : lastDiffY * 0.22;
+        const worldY = -clampedPx * 0.013;
+        const progress = Math.min(1, Math.max(0, -clampedPx / 260));
 
-        if (shadowEl) {
-            shadowEl.style.opacity = `${Math.max(0, 0.85 - progress * 1.2)}`;
-        }
+        swipePhysics.targetY = worldY;
+        swipePhysics.targetScale = 1 - progress * 0.35;
     };
 
     const onUp = async () => {
         if (!isDragging) return;
         isDragging = false;
 
-        if (currentY < -85 && preparedImageDataUrl && !isSubmitting) {
-            actor.style.transition =
-                "transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease";
-            actor.style.transform = "translate3d(0, -420px, 0) scale(0.22)";
-            actor.style.opacity = "0";
+        if (lastDiffY < -85 && preparedImageDataUrl && !isSubmitting) {
+            // 上空へ滑らかに飛び立つ目標値をセット
+            swipePhysics.isLaunched = true;
+            swipePhysics.targetY = 6.2;
+            swipePhysics.targetScale = 0.18;
+            swipePhysics.targetOpacity = 0;
 
             await enterMireaWorldWithLoading();
         } else {
-            actor.style.transition =
-                "transform 0.38s cubic-bezier(0.22, 1, 0.36, 1)";
-            actor.style.transform = "translate3d(0, 0, 0) scale(1)";
+            // 元の浮遊位置へ滑らかに戻る
+            swipePhysics.targetY = 0;
+            swipePhysics.targetScale = 1;
+            swipePhysics.targetOpacity = 1;
         }
     };
 
@@ -563,7 +611,7 @@ async function enterMireaWorldWithLoading() {
     setTimeout(() => {
         cloudReleaseStage.classList.remove("is-active");
         journeyLoading.classList.add("is-active");
-    }, 260);
+    }, 320);
 
     const minLoadingDuration = new Promise((resolve) =>
         setTimeout(resolve, 2100),
@@ -594,14 +642,14 @@ async function enterMireaWorldWithLoading() {
     } catch (err) {
         console.error("保存エラー:", err);
         isSubmitting = false;
+        swipePhysics.isLaunched = false;
+        swipePhysics.targetY = 0;
+        swipePhysics.targetScale = 1;
+        swipePhysics.targetOpacity = 1;
+
         journeyLoading.classList.remove("is-active");
         cloudReleaseStage.classList.remove("is-launched");
         cloudReleaseStage.classList.add("is-active");
-
-        const actor = document.getElementById("cloud-swipe-actor");
-        actor.style.transition = "transform 0.35s ease, opacity 0.35s ease";
-        actor.style.transform = "translate3d(0, 0, 0) scale(1)";
-        actor.style.opacity = "1";
 
         alert("送信に失敗しました。電波状況を確認してもう一度お試しください。");
     }
