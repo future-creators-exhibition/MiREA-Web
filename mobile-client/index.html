@@ -16,6 +16,18 @@
             <!-- 背景の極細グリッド＋交点ドット -->
             <div class="mirea-grid-bg" aria-hidden="true"></div>
 
+            <!-- 四隅から滲む抽出カラーの淡いオーロラ光（画像選択後に色づく） -->
+            <div
+                class="mirea-ambient-glow mirea-ambient-glow--top"
+                id="ambient-glow-top"
+                aria-hidden="true"
+            ></div>
+            <div
+                class="mirea-ambient-glow mirea-ambient-glow--bottom"
+                id="ambient-glow-bottom"
+                aria-hidden="true"
+            ></div>
+
             <!-- iOS Safariでも確実に開くファイル入力 -->
             <input
                 type="file"
@@ -24,8 +36,8 @@
                 class="visually-hidden-input"
             />
 
+            <!-- 【STEP 1】画像選択画面 -->
             <div class="upload-stage" id="upload-stage">
-                <!-- 中央の白い角丸カード -->
                 <section class="upload-card" aria-label="写真アップロード">
                     <h1 class="upload-card__title">
                         ファイルを選択してください
@@ -55,7 +67,7 @@
                         </svg>
                     </label>
 
-                    <!-- ファイルを見る / 変更ボタン -->
+                    <!-- ファイルを見るボタン -->
                     <label
                         for="dream-photo-input"
                         class="upload-card__action-btn"
@@ -64,61 +76,57 @@
                         ファイルを見る
                     </label>
                 </section>
-
-                <!-- 下の丸枠（選択した画像が収まり、そのまま上スワイプで空へ放てるスロット） -->
-                <div class="avatar-slot-wrap is-disabled" id="swipe-stage">
-                    <div class="avatar-slot-recess">
-                        <label
-                            for="dream-photo-input"
-                            class="avatar-slot"
-                            id="swipe-orb"
-                            aria-label="選択した画像のプレビュー枠"
-                        >
-                            <img
-                                id="swipe-orb-img"
-                                class="avatar-slot__img"
-                                src=""
-                                alt="選択された夢の写真"
-                            />
-                        </label>
-                    </div>
-                    <p class="avatar-slot-guide" id="swipe-guide-text"></p>
-                </div>
             </div>
 
-            <!-- MiReAの世界へ出発するローディング画面（cloud.glb＋抽出カラー） -->
+            <!-- 【STEP 2】奥から現れた自分の雲をスワイプする画面 -->
             <section
-                class="journey-overlay"
-                id="sending-overlay"
+                class="cloud-release-stage"
+                id="cloud-release-stage"
+                aria-label="生まれた雲を空へ放つ"
+            >
+                <p class="cloud-release-stage__guide" id="cloud-swipe-guide">
+                    雲を上の空へスワイプして放つ！
+                </p>
+
+                <!-- スワイプ対象となる 3D 雲（cloud.glb） -->
+                <div class="cloud-release-stage__actor" id="cloud-swipe-actor">
+                    <canvas id="cloud-character-canvas"></canvas>
+                </div>
+
+                <!-- 雲の下に落ちる丸い影 -->
+                <div
+                    class="cloud-release-stage__shadow"
+                    id="cloud-floor-shadow"
+                ></div>
+
+                <!-- 写真を選び直したい場合のサブ導線 -->
+                <label
+                    for="dream-photo-input"
+                    class="cloud-release-stage__reselect"
+                >
+                    別の写真を選び直す
+                </label>
+            </section>
+
+            <!-- 【STEP 3】ミレアの世界へ入るローディング画面 -->
+            <section
+                class="journey-loading"
+                id="journey-loading"
                 aria-live="polite"
                 aria-label="MiReAの世界へ移動中"
             >
-                <!-- 四隅から滲む抽出カラーの淡いオーロラ光 -->
-                <div
-                    class="journey-overlay__glow journey-overlay__glow--top"
-                    id="journey-glow-top"
-                ></div>
-                <div
-                    class="journey-overlay__glow journey-overlay__glow--bottom"
-                    id="journey-glow-bottom"
-                ></div>
-
-                <!-- グリッド背景（透過で重ねて交点ドットを見せる） -->
-                <div class="journey-overlay__grid" aria-hidden="true"></div>
-
-                <!-- テキスト -->
-                <p class="journey-overlay__title">さっそく旅に出ましょう！</p>
-
-                <!-- 3D 雲キャラクター描画キャンバス -->
-                <div
-                    class="journey-overlay__cloud-stage"
-                    id="journey-cloud-stage"
-                >
-                    <canvas id="journey-cloud-canvas"></canvas>
-                    <div
-                        class="journey-overlay__shadow"
-                        id="journey-cloud-shadow"
-                    ></div>
+                <div class="journey-loading__content">
+                    <p class="journey-loading__title">
+                        さっそく旅に出ましょう！
+                    </p>
+                    <p class="journey-loading__sub">
+                        MiReAの世界へ移動しています...
+                    </p>
+                    <div class="journey-loading__dots" aria-hidden="true">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </div>
                 </div>
             </section>
         </main>
