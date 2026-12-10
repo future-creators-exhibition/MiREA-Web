@@ -50,28 +50,60 @@ let isSubmitting = false;
 let isCloudReady = false;
 
 let cachedCloudTemplate = null;
-let cloudSceneState = null;
+let sharedWebGL = null;
 
-// バックグラウンドで cloud.glb を事前読み込み
-function preloadCloudModel() {
-    if (typeof THREE === "undefined" || !THREE.GLTFLoader) return;
-    const loader = new THREE.GLTFLoader();
-    loader.load(
-        "../exhibition-monitor/assets/models/cloud.glb",
-        (gltf) => {
-            cachedCloudTemplate = gltf.scene;
-        },
-        undefined,
-        (err) => {
-            console.warn("cloud.glb preload warning:", err);
-        },
-    );
+// WebGLRendererとモデルを事前準備して表示時のカクつきを防ぐ
+function initThreeEngine() {
+    const canvas = document.getElementById("cloud-character-canvas");
+    if (!canvas || typeof THREE === "undefined") return;
+
+    const width = 310;
+    const height = 290;
+
+    const renderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+        powerPreference: "high-performance",
+    });
+    // スマホで重くならないようピクセル比を抑制
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.setSize(width, height, false);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 50);
+    camera.position.set(0, 0, 6.8);
+
+    const cloudRoot = new THREE.Group();
+    scene.add(cloudRoot);
+
+    sharedWebGL = {
+        renderer,
+        scene,
+        camera,
+        cloudRoot,
+        animFrameId: null,
+    };
+
+    if (THREE.GLTFLoader) {
+        const loader = new THREE.GLTFLoader();
+        loader.load(
+            "../exhibition-monitor/assets/models/cloud.glb",
+            (gltf) => {
+                cachedCloudTemplate = gltf.scene;
+            },
+            undefined,
+            (err) => {
+                console.warn("cloud.glb preload warning:", err);
+            },
+        );
+    }
 }
 
 async function init() {
     if (redirectIfAlreadyReleased()) return;
 
-    preloadCloudModel();
+    initThreeEngine();
 
     try {
         await signInAnonymously(auth);
@@ -104,20 +136,16 @@ function setupPhotoPicker() {
         preparedColorCss = cssHex;
         preparedPaletteHex = paletteHex;
 
-        // 背景のオーロラ光に抽出した色を反映
         updateAmbientGlow(paletteHex);
 
-        // ステップ1（カード画面）を非表示にして、ステップ2（奥から雲が湧き出る画面）へ
         uploadStage.classList.add("is-hidden");
         cloudReleaseStage.classList.remove("is-launched");
         cloudReleaseStage.classList.add("is-active");
 
-        // 雲位置をリセット（もし2回目の選び直しだった場合）
         cloudActor.style.transition = "none";
         cloudActor.style.transform = "translateY(0) scale(1)";
         cloudActor.style.opacity = "1";
 
-        // 奥から手前へ cloud.glb が浮かび上がってくる演出を開始
         showCloudEmergingFromDepth(paletteHex);
     });
 }
@@ -155,10 +183,8 @@ function processSelectedPhoto(file) {
                 const sy = (img.height - minSide) / 2;
                 ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
 
-                // ポケット保存用の元画像データ
                 const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
 
-                // 色抽出用：12x12まで極小縮小して写真を完全にモヤ化・平均化する
                 const blurSize = 12;
                 const blurCanvas = document.createElement("canvas");
                 blurCanvas.width = blurSize;
@@ -238,7 +264,7 @@ function processSelectedPhoto(file) {
     });
 }
 
-// 抽出した3色パレットで cloud.glb モデルを着色するシェーダーマテリアルを生成
+// 軽量化した抽出3色シェーダー（mediump でスマホGPU負荷を軽減）
 function createExtractedCloudMaterial(paletteHex) {
     const cMid = new THREE.Color(paletteHex[0] || 0xff8ec2);
     const cTop = new THREE.Color(paletteHex[1] || 0xc9a6ff);
@@ -257,32 +283,27 @@ function createExtractedCloudMaterial(paletteHex) {
             uColorCenter: { value: cCenterGlow },
         },
         vertexShader: `
+      precision mediump float;
       varying vec3 vNormalView;
-      varying vec3 vViewPos;
       varying vec3 vLocalPos;
       void main() {
         vLocalPos = position;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mvPos.xyz;
         vNormalView = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * mvPos;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
         fragmentShader: `
+      precision mediump float;
       uniform vec3 uColorMid;
       uniform vec3 uColorTop;
       uniform vec3 uColorBot;
       uniform vec3 uColorDeep;
       uniform vec3 uColorCenter;
       varying vec3 vNormalView;
-      varying vec3 vViewPos;
       varying vec3 vLocalPos;
 
       void main() {
-        vec3 N = normalize(vNormalView);
-        vec3 V = normalize(vViewPos);
-        float ndotv = clamp(dot(N, V), 0.0, 1.0);
-
+        float ndotv = clamp(vNormalView.z, 0.0, 1.0);
         float radial = length(vLocalPos.xy);
         float heightFactor = clamp(vLocalPos.y * 0.5 + 0.5, 0.0, 1.0);
         float sideFactor = clamp(-vLocalPos.x * 0.45 + 0.5, 0.0, 1.0);
@@ -307,64 +328,103 @@ function createExtractedCloudMaterial(paletteHex) {
     });
 }
 
+function isEyeMesh(mesh, cloudBox) {
+    const nameLower = (mesh.name || "").toLowerCase();
+    if (
+        nameLower.includes("eye") ||
+        nameLower.includes("face") ||
+        nameLower.includes("hitomi")
+    ) {
+        return true;
+    }
+    const meshBox = new THREE.Box3().setFromObject(mesh);
+    const meshSize = meshBox.getSize(new THREE.Vector3());
+    const cloudSize = cloudBox.getSize(new THREE.Vector3());
+    return meshSize.x < cloudSize.x * 0.25 && meshSize.y < cloudSize.y * 0.35;
+}
+
 // 【STEP 2】奥から手前へ cloud.glb が浮かび上がってくる演出
 function showCloudEmergingFromDepth(paletteHex) {
-    const canvas = document.getElementById("cloud-character-canvas");
     const shadowEl = document.getElementById("cloud-floor-shadow");
-    if (!canvas || typeof THREE === "undefined") return;
+    if (!sharedWebGL) initThreeEngine();
+    if (!sharedWebGL) return;
 
-    // 既存のアニメーションループがあれば停止
-    if (cloudSceneState?.animFrameId) {
-        cancelAnimationFrame(cloudSceneState.animFrameId);
+    const { renderer, scene, camera, cloudRoot } = sharedWebGL;
+
+    if (sharedWebGL.animFrameId) {
+        cancelAnimationFrame(sharedWebGL.animFrameId);
+        sharedWebGL.animFrameId = null;
     }
 
-    const width = 310;
-    const height = 290;
-    const renderer =
-        cloudSceneState?.renderer ||
-        new THREE.WebGLRenderer({
-            canvas,
-            alpha: true,
-            antialias: true,
-        });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height, false);
+    // 前回のモデルやマテリアルをクリーンアップ
+    while (cloudRoot.children.length > 0) {
+        cloudRoot.remove(cloudRoot.children[0]);
+    }
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
-    camera.position.set(0, 0, 6.8);
-
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
-    dirLight.position.set(2, 4, 5);
-    scene.add(ambientLight, dirLight);
-
-    const cloudRoot = new THREE.Group();
-    // 最初は「奥（Z = -9.5、小さいスケール）」に配置し、手前（Z = 0, scale = 1）へ出現させる
-    cloudRoot.position.set(0, -0.35, -9.5);
+    cloudRoot.position.set(0, -0.25, -8.5);
     cloudRoot.scale.setScalar(0.08);
-    scene.add(cloudRoot);
 
     const cloudMaterial = createExtractedCloudMaterial(paletteHex);
+    const pureWhiteEyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+    let leftEye = null;
+    let rightEye = null;
+
+    const buildFallbackEyes = () => {
+        const eyeGroup = new THREE.Group();
+        eyeGroup.position.set(-0.04, 0.22, 1.38);
+
+        const shape = new THREE.Shape();
+        shape.absellipse(0, 0, 0.064, 0.29, 0, Math.PI * 2, false, 0);
+        const geo = new THREE.ShapeGeometry(shape, 16);
+
+        leftEye = new THREE.Mesh(geo, pureWhiteEyeMat);
+        leftEye.rotation.z = -0.42;
+        leftEye.position.set(-0.21, 0.04, 0);
+
+        rightEye = new THREE.Mesh(geo, pureWhiteEyeMat);
+        rightEye.rotation.z = -0.42;
+        rightEye.position.set(0.18, -0.02, 0.02);
+
+        eyeGroup.add(leftEye, rightEye);
+        cloudRoot.add(eyeGroup);
+    };
 
     const applyModelToScene = (rawScene) => {
         const model = rawScene.clone(true);
+
+        // 90度回転して正面を向かせる（逆向きになる場合は -Math.PI / 2 に変更）
+        model.rotation.y = Math.PI / 2;
+        model.updateMatrixWorld(true);
+
         const box = new THREE.Box3().setFromObject(model);
         const center = box.getCenter(new THREE.Vector3());
         const size = box.getSize(new THREE.Vector3());
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
         const targetScale = 2.95 / maxDim;
 
-        model.position.sub(center);
+        model.position.sub(center.multiplyScalar(targetScale));
         model.scale.setScalar(targetScale);
 
+        let hasEyeInModel = false;
         model.traverse((child) => {
             if (child.isMesh) {
-                child.material = cloudMaterial;
+                if (isEyeMesh(child, box)) {
+                    hasEyeInModel = true;
+                    child.material = pureWhiteEyeMat;
+                    child.renderOrder = 2;
+                } else {
+                    child.material = cloudMaterial;
+                    child.renderOrder = 1;
+                }
             }
         });
 
         cloudRoot.add(model);
+
+        if (!hasEyeInModel) {
+            buildFallbackEyes();
+        }
     };
 
     if (cachedCloudTemplate) {
@@ -384,87 +444,45 @@ function showCloudEmergingFromDepth(paletteHex) {
         );
     }
 
-    // 斜めの白い2つの目
-    const eyeGroup = new THREE.Group();
-    eyeGroup.position.set(-0.04, 0.22, 1.38);
-    cloudRoot.add(eyeGroup);
-
-    const createSlantedEyeMesh = () => {
-        const shape = new THREE.Shape();
-        shape.absellipse(0, 0, 0.064, 0.29, 0, Math.PI * 2, false, 0);
-        const geo = new THREE.ShapeGeometry(shape, 32);
-        const mat = new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.98,
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.rotation.z = -0.42;
-        return mesh;
-    };
-
-    const leftEye = createSlantedEyeMesh();
-    leftEye.position.set(-0.21, 0.04, 0);
-
-    const rightEye = createSlantedEyeMesh();
-    rightEye.position.set(0.18, -0.02, 0.02);
-
-    eyeGroup.add(leftEye, rightEye);
-
     isCloudReady = true;
-    const clock = new THREE.Clock();
-    const emergeDuration = 0.95; // 奥から手前へ出てくる時間（秒）
+    const startTime = performance.now();
+    const emergeDuration = 750; // 奥から手前へ出てくる時間（ms）
 
-    const state = {
-        renderer,
-        animFrameId: null,
-    };
-    cloudSceneState = state;
+    const animate = (now) => {
+        sharedWebGL.animFrameId = requestAnimationFrame(animate);
+        const t = (now - startTime) * 0.001;
 
-    const animate = () => {
-        state.animFrameId = requestAnimationFrame(animate);
-        const t = clock.getElapsedTime();
+        const rawProgress = Math.min(1, (now - startTime) / emergeDuration);
+        const easeOut = 1 - Math.pow(1 - rawProgress, 3);
 
-        // 奥から手前へのイージング（easeOutBack 風のぷわっとした登場）
-        const rawProgress = Math.min(1, t / emergeDuration);
-        const c1 = 1.35;
-        const c3 = c1 + 1;
-        const easeOut =
-            rawProgress >= 1
-                ? 1
-                : 1 +
-                  c3 * Math.pow(rawProgress - 1, 3) +
-                  c1 * Math.pow(rawProgress - 1, 2);
-
-        const zPos = -9.5 * (1 - easeOut);
+        const zPos = -8.5 * (1 - easeOut);
         const baseScale = Math.max(0.05, easeOut);
-        const floatY =
-            Math.sin(t * 2.4) * 0.14 * Math.min(1, rawProgress * 1.4);
-        const emergeOffsetY = -0.35 * (1 - easeOut);
+        const floatY = Math.sin(t * 2.4) * 0.12 * easeOut;
+        const emergeOffsetY = -0.25 * (1 - easeOut);
 
         cloudRoot.position.set(0, emergeOffsetY + floatY, zPos);
         cloudRoot.scale.setScalar(baseScale);
-        cloudRoot.rotation.z = Math.sin(t * 1.4) * 0.04;
-        cloudRoot.rotation.y = Math.sin(t * 1.1) * 0.1;
+        cloudRoot.rotation.z = Math.sin(t * 1.4) * 0.035;
+        cloudRoot.rotation.y = Math.sin(t * 1.1) * 0.08;
 
-        // 瞬きアニメーション
-        const blinkCycle = t % 3.2;
-        const blinkScaleY =
-            blinkCycle > 2.95 && blinkCycle < 3.12
-                ? Math.max(
-                      0.12,
-                      Math.abs(
-                          Math.cos(((blinkCycle - 2.95) / 0.17) * Math.PI),
-                      ),
-                  )
-                : 1;
-        leftEye.scale.y = blinkScaleY;
-        rightEye.scale.y = blinkScaleY;
+        if (leftEye && rightEye) {
+            const blinkCycle = t % 3.2;
+            const blinkScaleY =
+                blinkCycle > 2.95 && blinkCycle < 3.12
+                    ? Math.max(
+                          0.12,
+                          Math.abs(
+                              Math.cos(((blinkCycle - 2.95) / 0.17) * Math.PI),
+                          ),
+                      )
+                    : 1;
+            leftEye.scale.y = blinkScaleY;
+            rightEye.scale.y = blinkScaleY;
+        }
 
-        // 足元の丸い影も奥からの登場と浮遊に連動
         if (shadowEl) {
             const shadowScale = easeOut * (1 - floatY * 0.65);
-            shadowEl.style.transform = `scale(${Math.max(0.1, shadowScale).toFixed(3)})`;
+            shadowEl.style.transform = `scale3d(${Math.max(0.1, shadowScale).toFixed(3)}, 1, 1)`;
             shadowEl.style.opacity = (easeOut * (0.85 - floatY * 0.8)).toFixed(
                 2,
             );
@@ -473,7 +491,7 @@ function showCloudEmergingFromDepth(paletteHex) {
         renderer.render(scene, camera);
     };
 
-    animate();
+    sharedWebGL.animFrameId = requestAnimationFrame(animate);
 }
 
 // 【STEP 2 → 3】生まれた雲を上の空へスワイプする操作
@@ -495,11 +513,10 @@ function setupCloudSwipeGesture() {
     const onMove = (clientY) => {
         if (!isDragging) return;
         const diffY = clientY - startY;
-        // 上方向へのスワイプ（下方向は少しだけ弾力）
         currentY = diffY < 0 ? diffY : diffY * 0.2;
         const progress = Math.min(1, Math.max(0, -currentY / 260));
         const scale = 1 - progress * 0.35;
-        actor.style.transform = `translateY(${currentY}px) scale(${scale})`;
+        actor.style.transform = `translate3d(0, ${currentY}px, 0) scale(${scale})`;
 
         if (shadowEl) {
             shadowEl.style.opacity = `${Math.max(0, 0.85 - progress * 1.2)}`;
@@ -511,18 +528,16 @@ function setupCloudSwipeGesture() {
         isDragging = false;
 
         if (currentY < -85 && preparedImageDataUrl && !isSubmitting) {
-            // 雲が上の空へ吸い込まれるように飛んでいく
             actor.style.transition =
                 "transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease";
-            actor.style.transform = "translateY(-420px) scale(0.22)";
+            actor.style.transform = "translate3d(0, -420px, 0) scale(0.22)";
             actor.style.opacity = "0";
 
             await enterMireaWorldWithLoading();
         } else {
-            // 引き戻し
             actor.style.transition =
                 "transform 0.38s cubic-bezier(0.22, 1, 0.36, 1)";
-            actor.style.transform = "translateY(0) scale(1)";
+            actor.style.transform = "translate3d(0, 0, 0) scale(1)";
         }
     };
 
@@ -545,7 +560,6 @@ async function enterMireaWorldWithLoading() {
 
     cloudReleaseStage.classList.add("is-launched");
 
-    // 雲が空へ飛び上がった直後にローディング画面を表示
     setTimeout(() => {
         cloudReleaseStage.classList.remove("is-active");
         journeyLoading.classList.add("is-active");
@@ -570,8 +584,8 @@ async function enterMireaWorldWithLoading() {
         localStorage.setItem("mirea_has_released", "true");
         localStorage.setItem("mirea_my_dream_id", docRef.id);
 
-        if (cloudSceneState?.animFrameId) {
-            cancelAnimationFrame(cloudSceneState.animFrameId);
+        if (sharedWebGL?.animFrameId) {
+            cancelAnimationFrame(sharedWebGL.animFrameId);
         }
 
         window.location.replace(
@@ -586,7 +600,7 @@ async function enterMireaWorldWithLoading() {
 
         const actor = document.getElementById("cloud-swipe-actor");
         actor.style.transition = "transform 0.35s ease, opacity 0.35s ease";
-        actor.style.transform = "translateY(0) scale(1)";
+        actor.style.transform = "translate3d(0, 0, 0) scale(1)";
         actor.style.opacity = "1";
 
         alert("送信に失敗しました。電波状況を確認してもう一度お試しください。");
