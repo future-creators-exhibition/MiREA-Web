@@ -47,6 +47,10 @@ const MAX_COLLECTED_DREAMS = 10;
 // cloud.glb の正面（目がある方向）をZ+側（カメラ正面）に向けるための90度補正角
 const CLOUD_FRONT_YAW = -Math.PI / 2;
 
+// yumetタブ時のカメラオフセット（少し離してわずかに俯瞰で見下ろす角度）
+const YUMET_CAM_OFFSET_Y = 3.8;
+const YUMET_CAM_OFFSET_Z = 16.8;
+
 const STORAGE_COLLECTED_KEY = "mirea_yumet_collected_v1";
 const STORAGE_FAVORITES_KEY = "mirea_yumet_favorites_v1";
 
@@ -1466,7 +1470,6 @@ function setupExploreUI() {
     closeBoxBtn?.addEventListener("click", () => closeBoxSheet());
     boxBackdrop?.addEventListener("click", () => closeBoxSheet());
 
-    // 拡大ポップアップのイベント設定
     const lightboxBackdrop = document.getElementById("dream-lightbox-backdrop");
     const lightboxCloseBtn = document.getElementById("dream-lightbox-close");
     const lightboxFavBtn = document.getElementById("dream-lightbox-fav");
@@ -1562,11 +1565,14 @@ function switchExploreTab(tabName) {
         if (myCloudAvatar) {
             myCloudAvatar.state = "FLOATING";
             myCloudAvatar.mesh.scale.setScalar(1.0);
-            // 90度ずれていた向きを修正し、目がカメラ正面を向く角度に設定
             myCloudAvatar.mesh.rotation.set(0, CLOUD_FRONT_YAW, 0);
 
             const p = myCloudAvatar.mesh.position;
-            camera.position.set(p.x, p.y + 0.3, p.z + 11.2);
+            camera.position.set(
+                p.x,
+                p.y + YUMET_CAM_OFFSET_Y,
+                p.z + YUMET_CAM_OFFSET_Z,
+            );
             camera.lookAt(p.x, p.y, p.z);
         }
     }
@@ -1820,14 +1826,18 @@ function animate() {
 
     if (isExploreMode) {
         if (activeTab === "yumet" && myCloudAvatar) {
-            // yumetタブ時はカメラ完全固定＆自分のユメットを正面向き（90度補正済）＋ふんわり浮遊
+            // yumetタブ時はカメラ完全固定＆少し離れて俯瞰気味に見下ろすアングル
             const p = myCloudAvatar.mesh.position;
             p.y = myCloudAvatar.baseY + Math.sin(elapsed * 2.0) * 0.28;
             myCloudAvatar.mesh.rotation.y =
                 CLOUD_FRONT_YAW + Math.sin(elapsed * 1.1) * 0.06;
             myCloudAvatar.mesh.rotation.z = Math.sin(elapsed * 1.4) * 0.03;
 
-            camera.position.set(p.x, p.y + 0.3, p.z + 11.2);
+            camera.position.set(
+                p.x,
+                p.y + YUMET_CAM_OFFSET_Y,
+                p.z + YUMET_CAM_OFFSET_Z,
+            );
             camera.lookAt(p.x, p.y, p.z);
         } else {
             controls.update();
