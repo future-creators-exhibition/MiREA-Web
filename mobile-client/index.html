@@ -85,7 +85,7 @@
                 aria-label="生まれた雲を空へ放つ"
             >
                 <p class="cloud-release-stage__guide" id="cloud-swipe-guide">
-                    雲を上の空へスワイプして放つ！
+                    雲を上の空へスワイプして旅にでる！
                 </p>
 
                 <!-- スワイプ対象となる 3D 雲（cloud.glb） -->
@@ -122,10 +122,13 @@
                     <p class="journey-loading__sub">
                         MiReAの世界へ移動しています...
                     </p>
-                    <div class="journey-loading__dots" aria-hidden="true">
-                        <span></span>
-                        <span></span>
-                        <span></span>
+
+                    <!-- 動画のぷにぷにメタボール・ローディングアニメーション -->
+                    <div
+                        class="journey-loading__metaball-wrap"
+                        aria-hidden="true"
+                    >
+                        <canvas id="metaball-loader-canvas"></canvas>
                     </div>
                 </div>
             </section>

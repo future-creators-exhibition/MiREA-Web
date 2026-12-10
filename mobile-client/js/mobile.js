@@ -52,6 +52,7 @@ let isCloudReady = false;
 let cachedCloudTemplate = null;
 let cloudLoadPromise = null;
 let sharedWebGL = null;
+let metaballAnimFrameId = null;
 
 // スワイプ追従を3D空間内で60fps補間するための状態値
 const swipePhysics = {
@@ -197,7 +198,7 @@ function updateAmbientGlow(paletteHex) {
     }
 }
 
-// RGB ↔ HSL 変換ユーティリティ（くすみのない綺麗な色を抽出・補正するため）
+// RGB ↔ HSL 変換ユーティリティ
 function rgbToHsl(r, g, b) {
     r /= 255;
     g /= 255;
@@ -262,7 +263,7 @@ function hslToHexNum(h, s, l) {
     return (r << 16) | (g << 8) | b;
 }
 
-// 【改善版】色相ヒストグラムで主要な3色を独立抽出し、濁りのない綺麗な発色へ整える
+// 色相ヒストグラムで主要な3色を独立抽出し、濁りのない綺麗な発色へ整える
 function processSelectedPhoto(file) {
     return new Promise((resolve) => {
         const reader = new FileReader();
@@ -282,7 +283,6 @@ function processSelectedPhoto(file) {
 
                 const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
 
-                // 32x32 にサンプリングして色相（Hue）ごとのバケツに集計
                 const sampleSize = 32;
                 const sampleCanvas = document.createElement("canvas");
                 sampleCanvas.width = sampleSize;
@@ -296,7 +296,6 @@ function processSelectedPhoto(file) {
                     sampleSize,
                 ).data;
 
-                // 360度を24分割（15度刻み）のバケツを用意（異なる色相同士を混ぜない）
                 const binCount = 24;
                 const bins = Array.from({ length: binCount }, (_, idx) => ({
                     idx,
@@ -314,10 +313,8 @@ function processSelectedPhoto(file) {
                     const b = pixels[i + 2];
                     const { h, s, l } = rgbToHsl(r, g, b);
 
-                    // 真っ黒(l < 0.08)や真っ白(l > 0.94)、完全な無彩色(s < 0.08)はノイズとして除外
                     if (l < 0.08 || l > 0.94 || s < 0.08) continue;
 
-                    // 彩度が高く、明度が極端に暗くない色ほど高スコア
                     const clarityWeight =
                         Math.pow(s, 1.8) * (1 - Math.abs(l - 0.55) * 0.7) +
                         0.05;
@@ -333,12 +330,10 @@ function processSelectedPhoto(file) {
                     bin.weightSum += clarityWeight;
                 }
 
-                // スコアの高い順に並べ替え
                 const sortedBins = bins
                     .filter((b) => b.weightSum > 0)
                     .sort((a, b) => b.score - a.score);
 
-                // バケツから濁りのない綺麗なHSLカラーを生成する関数
                 const cleanColorFromBin = (bin) => {
                     const avgH =
                         ((Math.atan2(bin.sumH_sin, bin.sumH_cos) * 180) /
@@ -348,7 +343,6 @@ function processSelectedPhoto(file) {
                     const avgS = bin.sumS / bin.weightSum;
                     const avgL = bin.sumL / bin.weightSum;
 
-                    // 彩度をしっかり引き出し（0.70〜0.92）、明度をふんわり明るい範囲（0.62〜0.78）に補正
                     const cleanS = Math.min(0.92, Math.max(0.7, avgS * 1.35));
                     const cleanL = Math.min(
                         0.78,
@@ -361,7 +355,6 @@ function processSelectedPhoto(file) {
 
                 for (const bin of sortedBins) {
                     const candidate = cleanColorFromBin(bin);
-                    // 既に選んだ色と色相が38度以上離れていれば別の代表色として採用
                     const isDistinct = pickedHslList.every((existing) => {
                         const diff = Math.abs(existing.h - candidate.h);
                         const angularDiff = Math.min(diff, 360 - diff);
@@ -374,7 +367,6 @@ function processSelectedPhoto(file) {
                     if (pickedHslList.length >= 3) break;
                 }
 
-                // 万が一単色写真などで3色揃わなかった場合は、第1代表色から美しい類似色・ハイライト色を自動生成
                 if (pickedHslList.length === 0) {
                     pickedHslList.push(
                         { h: 332, s: 0.85, l: 0.72 },
@@ -455,18 +447,15 @@ function createInnerSolidCloudMaterial(paletteHex) {
       void main() {
         float ndotv = clamp(vNormalView.z, 0.0, 1.0);
 
-        // 3色が濁らず綺麗に溶け合う立体グラデーション
         float mix1 = smoothstep(-0.6, 0.6, vLocalPos.x * 0.7 + vLocalPos.y * 0.4);
         float mix2 = smoothstep(-0.5, 0.7, -vLocalPos.x * 0.4 + vLocalPos.y * 0.8);
 
         vec3 bodyCol = mix(uColorMain, uColorSub1, mix1 * 0.78);
         bodyCol = mix(bodyCol, uColorSub2, mix2 * 0.68);
 
-        // 中心にほのかな光のハイライトを入れて透明感を出す
         float centerGlow = smoothstep(0.55, 0.98, ndotv) * (1.0 - smoothstep(0.0, 0.75, length(vLocalPos.xy)));
         bodyCol = mix(bodyCol, min(bodyCol * 1.15 + vec3(0.08), vec3(1.0)), centerGlow * 0.6);
 
-        // 本体の輪郭だけ少し明るくして、外側の半透明ベールと自然に繋ぐ
         float rimSoft = 1.0 - smoothstep(0.25, 0.85, ndotv);
         vec3 finalCol = mix(bodyCol, vec3(0.99, 0.99, 1.0), rimSoft * 0.25);
 
@@ -589,7 +578,6 @@ async function showCloudEmergingFromDepth(paletteHex) {
         cloudRoot.add(eyeGroup);
     };
 
-    // 1) 内側のくっきり不透明な雲本体
     const innerModel = rawScene.clone(true);
     innerModel.rotation.y = -Math.PI / 2;
     innerModel.updateMatrixWorld(true);
@@ -617,7 +605,6 @@ async function showCloudEmergingFromDepth(paletteHex) {
         }
     });
 
-    // 2) 外周だけを包む一回り大きな半透明のふわふわベール（1.18倍）
     const outerVeilModel = rawScene.clone(true);
     outerVeilModel.rotation.y = -Math.PI / 2;
     const veilScale = targetScale * 1.18;
@@ -771,6 +758,145 @@ function setupCloudSwipeGesture() {
     actor.addEventListener("pointercancel", onUp);
 }
 
+// 動画（video_1.mov）と同じ「3つの丸がぷにぷに分裂・融合する紫〜ピンクのメタボールローディング」
+function startMetaballLoaderAnimation() {
+    const canvas = document.getElementById("metaball-loader-canvas");
+    if (!canvas) return;
+
+    if (metaballAnimFrameId) {
+        cancelAnimationFrame(metaballAnimFrameId);
+        metaballAnimFrameId = null;
+    }
+
+    const width = 240;
+    const height = 88;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+
+    const gl = canvas.getContext("webgl", { alpha: true, antialias: true });
+    if (!gl) return;
+
+    const vsSource = `
+    attribute vec2 aPosition;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPosition * 0.5 + 0.5;
+      gl_Position = vec4(aPosition, 0.0, 1.0);
+    }
+  `;
+
+    // 動画と同じ「1つから出現 → 3つに分裂 → 粘性をもって波打ち融合・分離 → 紫〜ピンクの滑らかグラデーション」
+    const fsSource = `
+    precision mediump float;
+    varying vec2 vUv;
+    uniform float uTime;
+    uniform vec2 uResolution;
+
+    void main() {
+      // アスペクト比補正済みの座標系（中央が 0, 0）
+      vec2 p = (vUv - 0.5) * vec2(uResolution.x / uResolution.y, 1.0);
+
+      // 最初の0.45秒で中央の1つの丸がぽわっと大きくなる出現演出
+      float intro = smoothstep(0.0, 0.45, uTime);
+      float t = max(0.0, uTime - 0.25);
+
+      // 左右への展開度合い（0 → 1 で3つの丸へ分裂）
+      float spread = smoothstep(0.0, 0.55, t);
+
+      // 動画のような有機的なうねり・伸縮サイクル
+      float wave1 = sin(t * 3.1);
+      float wave2 = cos(t * 2.3);
+      float wave3 = sin(t * 3.8 + 1.1);
+
+      // 左・中央・右の3つのメタボール中心X座標
+      float xLeft   = -0.68 * spread + sin(t * 2.6 + 0.5) * 0.14 * spread;
+      float xCenter =  0.04 * sin(t * 2.1) * spread;
+      float xRight  =  0.68 * spread + cos(t * 2.9) * 0.16 * spread;
+
+      // 動画のように左右や中央が交互に大きく膨らんだり小さくなったりする半径変化
+      float rBase   = 0.24 * intro;
+      float rLeft   = rBase * (1.0 + 0.24 * wave1 * spread);
+      float rCenter = rBase * (1.08 - 0.18 * wave1 * spread + 0.14 * wave2 * spread);
+      float rRight  = rBase * (1.0 - 0.22 * wave3 * spread);
+
+      // メタボールポテンシャル場（R^2 / d^2 の総和）
+      float d1 = dot(p - vec2(xLeft, 0.0),   p - vec2(xLeft, 0.0))   + 0.0001;
+      float d2 = dot(p - vec2(xCenter, 0.0), p - vec2(xCenter, 0.0)) + 0.0001;
+      float d3 = dot(p - vec2(xRight, 0.0),  p - vec2(xRight, 0.0))  + 0.0001;
+
+      float field = (rLeft * rLeft) / d1 + (rCenter * rCenter) / d2 + (rRight * rRight) / d3;
+
+      // 閾値 1.0 付近をアンチエイリアス付きで滑らかに切り出し
+      float alpha = smoothstep(0.96, 1.06, field);
+      if (alpha <= 0.001) {
+        discard;
+      }
+
+      // 動画と一致する左（バイオレットパープル #8c6be8）〜中央（オーキッド #ba70d8）〜右（ローズピンク #e376c2）のグラデーション
+      float gradX = clamp((p.x + 0.95) / 1.9, 0.0, 1.0);
+      vec3 colLeft  = vec3(0.549, 0.420, 0.910); // #8c6be8
+      vec3 colMid   = vec3(0.730, 0.439, 0.847); // #ba70d8
+      vec3 colRight = vec3(0.890, 0.463, 0.761); // #e376c2
+
+      vec3 col = mix(colLeft, colMid, smoothstep(0.0, 0.52, gradX));
+      col = mix(col, colRight, smoothstep(0.48, 1.0, gradX));
+
+      // 内側にほんのり立体感が出るソフトハイライト
+      float innerDepth = clamp((field - 1.0) * 0.22, 0.0, 1.0);
+      col += vec3(0.035, 0.02, 0.04) * innerDepth;
+
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+
+    const compileShader = (type, src) => {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, src);
+        gl.compileShader(shader);
+        return shader;
+    };
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSource));
+    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSource));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(
+        gl.ARRAY_BUFFER,
+        new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+        gl.STATIC_DRAW,
+    );
+
+    const posLoc = gl.getAttribLocation(prog, "aPosition");
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    const uTimeLoc = gl.getUniformLocation(prog, "uTime");
+    const uResLoc = gl.getUniformLocation(prog, "uResolution");
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    const startTime = performance.now();
+
+    const renderLoop = (now) => {
+        metaballAnimFrameId = requestAnimationFrame(renderLoop);
+        const elapsed = (now - startTime) * 0.001;
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.uniform1f(uTimeLoc, elapsed);
+        gl.uniform2f(uResLoc, canvas.width, canvas.height);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+    };
+
+    metaballAnimFrameId = requestAnimationFrame(renderLoop);
+}
+
 // 【STEP 3】ローディングを挟んでミレアの世界へ遷移
 async function enterMireaWorldWithLoading() {
     if (isSubmitting || redirectIfAlreadyReleased()) return;
@@ -784,10 +910,11 @@ async function enterMireaWorldWithLoading() {
     setTimeout(() => {
         cloudReleaseStage.classList.remove("is-active");
         journeyLoading.classList.add("is-active");
+        startMetaballLoaderAnimation();
     }, 320);
 
     const minLoadingDuration = new Promise((resolve) =>
-        setTimeout(resolve, 2100),
+        setTimeout(resolve, 2600),
     );
 
     try {
@@ -808,6 +935,9 @@ async function enterMireaWorldWithLoading() {
         if (sharedWebGL?.animFrameId) {
             cancelAnimationFrame(sharedWebGL.animFrameId);
         }
+        if (metaballAnimFrameId) {
+            cancelAnimationFrame(metaballAnimFrameId);
+        }
 
         window.location.replace(
             `../exhibition-monitor/dream_map.html?mode=explore&my=${encodeURIComponent(docRef.id)}`,
@@ -819,6 +949,10 @@ async function enterMireaWorldWithLoading() {
         swipePhysics.targetY = 0;
         swipePhysics.targetScale = 1;
         swipePhysics.targetOpacity = 1;
+
+        if (metaballAnimFrameId) {
+            cancelAnimationFrame(metaballAnimFrameId);
+        }
 
         journeyLoading.classList.remove("is-active");
         cloudReleaseStage.classList.remove("is-launched");

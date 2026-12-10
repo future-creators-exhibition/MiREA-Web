@@ -312,7 +312,7 @@ body {
         }
 
         &__title {
-            margin: 0 0 1.2rem;
+            margin: 0 0 1rem;
             font-size: 1.7rem;
             font-weight: 500;
             letter-spacing: 0.08em;
@@ -320,31 +320,23 @@ body {
         }
 
         &__sub {
-            margin: 0 0 2.4rem;
+            margin: 0 0 1.4rem;
             font-size: 1.25rem;
             letter-spacing: 0.06em;
             color: #7c7c92;
         }
 
-        &__dots {
+        &__metaball-wrap {
+            width: 24rem;
+            height: 8.8rem;
             display: flex;
             align-items: center;
-            gap: 0.9rem;
+            justify-content: center;
 
-            span {
-                width: 0.85rem;
-                height: 0.85rem;
-                border-radius: 50%;
-                background-color: #b4b4c6;
-                animation: mireaDotPulse 1.2s ease-in-out infinite;
-
-                &:nth-child(2) {
-                    animation-delay: 0.2s;
-                }
-
-                &:nth-child(3) {
-                    animation-delay: 0.4s;
-                }
+            canvas {
+                width: 24rem;
+                height: 8.8rem;
+                display: block;
             }
         }
     }
@@ -357,18 +349,5 @@ body {
     }
     50% {
         transform: translateY(-0.5rem);
-    }
-}
-
-@keyframes mireaDotPulse {
-    0%,
-    80%,
-    100% {
-        transform: scale(0.75);
-        opacity: 0.45;
-    }
-    40% {
-        transform: scale(1.2);
-        opacity: 1;
     }
 }

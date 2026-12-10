@@ -268,35 +268,29 @@ body {
   transition: opacity 0.6s ease 0.12s, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.12s;
 }
 .mirea-screen .journey-loading__title {
-  margin: 0 0 1.2rem;
+  margin: 0 0 1rem;
   font-size: 1.7rem;
   font-weight: 500;
   letter-spacing: 0.08em;
   color: #464652;
 }
 .mirea-screen .journey-loading__sub {
-  margin: 0 0 2.4rem;
+  margin: 0 0 1.4rem;
   font-size: 1.25rem;
   letter-spacing: 0.06em;
   color: #7c7c92;
 }
-.mirea-screen .journey-loading__dots {
+.mirea-screen .journey-loading__metaball-wrap {
+  width: 24rem;
+  height: 8.8rem;
   display: flex;
   align-items: center;
-  gap: 0.9rem;
+  justify-content: center;
 }
-.mirea-screen .journey-loading__dots span {
-  width: 0.85rem;
-  height: 0.85rem;
-  border-radius: 50%;
-  background-color: #b4b4c6;
-  animation: mireaDotPulse 1.2s ease-in-out infinite;
-}
-.mirea-screen .journey-loading__dots span:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.mirea-screen .journey-loading__dots span:nth-child(3) {
-  animation-delay: 0.4s;
+.mirea-screen .journey-loading__metaball-wrap canvas {
+  width: 24rem;
+  height: 8.8rem;
+  display: block;
 }
 
 @keyframes mireaFloatGuide {
@@ -305,15 +299,5 @@ body {
   }
   50% {
     transform: translateY(-0.5rem);
-  }
-}
-@keyframes mireaDotPulse {
-  0%, 80%, 100% {
-    transform: scale(0.75);
-    opacity: 0.45;
-  }
-  40% {
-    transform: scale(1.2);
-    opacity: 1;
   }
 }/*# sourceMappingURL=mobile.css.map */
