@@ -281,18 +281,20 @@ function processSelectedPhoto(file) {
         reader.onload = (e) => {
             const img = new Image();
             img.onload = () => {
-                const size = 220;
+                const size = 720;
                 const canvas = document.createElement("canvas");
                 canvas.width = size;
                 canvas.height = size;
                 const ctx = canvas.getContext("2d");
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = "high";
 
                 const minSide = Math.min(img.width, img.height);
                 const sx = (img.width - minSide) / 2;
                 const sy = (img.height - minSide) / 2;
                 ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
 
-                const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+                const dataUrl = canvas.toDataURL("image/jpeg", 0.86);
 
                 const sampleSize = 32;
                 const sampleCanvas = document.createElement("canvas");
