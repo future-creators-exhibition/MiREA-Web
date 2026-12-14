@@ -52,8 +52,8 @@ const TARGET_SAFE_MAX_RADIUS = 115;
 // 収集スピード設定：3分に1枚（180,000ミリ秒）
 const COLLECT_INTERVAL_MS = 3 * 60 * 1000;
 
-// リセット基準日時：この時刻より前にアップされたテストデータをすべて無視する
-const WORLD_RESET_TIMESTAMP = new Date("2026-12-10T19:00:00+09:00").getTime();
+// リセット基準日時：この時刻より前にアップされた古い低画質テストデータをすべて無視する
+const WORLD_RESET_TIMESTAMP = new Date("2026-12-14T12:49:00+09:00").getTime();
 
 // cloud.glb の正面（目がある方向）をZ+側（カメラ正面）に向けるための90度補正角
 const CLOUD_FRONT_YAW = -Math.PI / 2;
@@ -65,7 +65,7 @@ const YUMET_CAM_OFFSET_Z = 16.8;
 const STORAGE_COLLECTED_KEY = "mirea_yumet_collected_v2";
 const STORAGE_FAVORITES_KEY = "mirea_yumet_favorites_v2";
 const STORAGE_RESET_VERSION_KEY = "mirea_world_reset_version";
-const CURRENT_RESET_VERSION = "2026-12-10-1900";
+const CURRENT_RESET_VERSION = "2026-12-14-1249";
 
 let scene, camera, renderer, controls;
 let skyUniforms;
