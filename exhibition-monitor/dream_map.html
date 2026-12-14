@@ -150,51 +150,14 @@
                     </button>
                 </div>
 
-                <!-- 雲型パーセンテージメーター（最大10個 = 100%） -->
-                <!-- exhibition-monitor/assets/images/yumet-cloud-meter.svg の <path d="..."> を使用する場合は下記2か所の d を差し替え -->
+                <!-- 雲型パーセンテージメーター（yumet-cloud-meter.svg で型抜き・最大10個 = 100%） -->
                 <div class="cloud-meter" aria-label="夢の収集達成率">
-                    <svg
-                        class="cloud-meter__svg"
-                        viewBox="0 0 220 140"
-                        xmlns="http://www.w3.org/2000/svg"
-                    >
-                        <defs>
-                            <clipPath id="yumet-cloud-clip">
-                                <path
-                                    d="M54 128H168C192.301 128 212 108.301 212 84C212 61.367 194.933 42.735 172.97 40.281C165.657 22.521 148.187 10 127.8 10C102.671 10 81.981 28.918 79.288 53.285C75.736 51.72 71.812 50.85 67.68 50.85C51.95 50.85 39.2 63.6 39.2 79.33C39.2 80.52 39.273 81.693 39.415 82.845C25.195 87.345 14.8 100.64 14.8 116.4C14.8 122.806 19.994 128 26.4 128H54Z"
-                                />
-                            </clipPath>
-                            <linearGradient
-                                id="yumet-cloud-fill-grad"
-                                x1="0%"
-                                y1="100%"
-                                x2="100%"
-                                y2="0%"
-                            >
-                                <stop offset="0%" stop-color="#c3c4d4" />
-                                <stop offset="55%" stop-color="#c7bde0" />
-                                <stop offset="100%" stop-color="#d7c2e8" />
-                            </linearGradient>
-                        </defs>
-
-                        <!-- ベースの雲シルエット -->
-                        <path
-                            d="M54 128H168C192.301 128 212 108.301 212 84C212 61.367 194.933 42.735 172.97 40.281C165.657 22.521 148.187 10 127.8 10C102.671 10 81.981 28.918 79.288 53.285C75.736 51.72 71.812 50.85 67.68 50.85C51.95 50.85 39.2 63.6 39.2 79.33C39.2 80.52 39.273 81.693 39.415 82.845C25.195 87.345 14.8 100.64 14.8 116.4C14.8 122.806 19.994 128 26.4 128H54Z"
-                            fill="#dcdfe8"
-                        />
-
-                        <!-- 集めた割合に応じて下から満ちる塗り -->
-                        <g clip-path="url(#yumet-cloud-clip)">
-                            <rect
-                                id="cloud-meter-fill-rect"
-                                x="0"
-                                y="140"
-                                width="220"
-                                height="140"
-                                fill="url(#yumet-cloud-fill-grad)"
-                            />
-                        </g>
-                    </svg>
+                    <div class="cloud-meter__mask-box">
+                        <div
+                            id="cloud-meter-fill-rect"
+                            class="cloud-meter__fill"
+                        ></div>
+                    </div>
                     <span class="cloud-meter__percent" id="cloud-meter-percent"
                         >0%</span
                     >

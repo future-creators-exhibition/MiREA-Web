@@ -44,9 +44,6 @@ const CLOUD_BASE_SIZE = 5.0;
 const WORLD_MAX_RADIUS = 165;
 const MAX_COLLECTED_DREAMS = 10;
 
-// 雲メーターSVGのviewBox高さ（dream_map.html の viewBox と一致させる）
-const CLOUD_METER_VIEWBOX_HEIGHT = 140;
-
 // グリッドドームの半径と、カメラが絶対に出られない安全半径（めり込み防止）
 const INNER_GRID_RADIUS = 215;
 const CAMERA_SAFE_MAX_RADIUS = 182;
@@ -1813,10 +1810,7 @@ function renderBoxContents() {
 
     const fillRect = document.getElementById("cloud-meter-fill-rect");
     if (fillRect) {
-        const yOffset =
-            CLOUD_METER_VIEWBOX_HEIGHT -
-            (CLOUD_METER_VIEWBOX_HEIGHT * percent) / 100;
-        fillRect.setAttribute("y", String(yOffset));
+        fillRect.style.height = `${percent}%`;
     }
 
     const grid = document.getElementById("pocket-grid");
