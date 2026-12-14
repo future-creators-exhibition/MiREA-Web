@@ -44,6 +44,9 @@ const CLOUD_BASE_SIZE = 5.0;
 const WORLD_MAX_RADIUS = 165;
 const MAX_COLLECTED_DREAMS = 10;
 
+// 雲メーターSVGのviewBox高さ（dream_map.html の viewBox と一致させる）
+const CLOUD_METER_VIEWBOX_HEIGHT = 140;
+
 // グリッドドームの半径と、カメラが絶対に出られない安全半径（めり込み防止）
 const INNER_GRID_RADIUS = 215;
 const CAMERA_SAFE_MAX_RADIUS = 182;
@@ -183,13 +186,11 @@ function clampCameraInsideDome() {
     if (!camera || !controls) return;
     if (activeTab === "yumet") return;
 
-    // 1. 注視点（target）の移動範囲を制限
     const targetDist = controls.target.length();
     if (targetDist > TARGET_SAFE_MAX_RADIUS) {
         controls.target.multiplyScalar(TARGET_SAFE_MAX_RADIUS / targetDist);
     }
 
-    // 2. カメラ本体の座標がグリッドドーム（半径215）の十分内側（182以内）に収まるよう制限
     const camDist = camera.position.length();
     if (camDist > CAMERA_SAFE_MAX_RADIUS) {
         camera.position.multiplyScalar(CAMERA_SAFE_MAX_RADIUS / camDist);
@@ -245,7 +246,6 @@ async function init() {
         RIGHT: THREE.MOUSE.ROTATE,
     };
 
-    // 操作中も即座にドーム内クランプを適用
     controls.addEventListener("change", clampCameraInsideDome);
 
     if (isExploreMode) {
@@ -396,7 +396,6 @@ function createAnimatedDreamSky() {
       uniform vec3 uMistPeach;
       varying vec3 vWorldPosition;
 
-      // 滑らかな3D空間の夢モヤ（クラウドブロブ）を計算する関数
       float mistPocket(vec3 p, vec3 center, float radius) {
         float d = length(p - center);
         return smoothstep(radius, radius * 0.12, d);
@@ -405,7 +404,6 @@ function createAnimatedDreamSky() {
       void main() {
         vec3 dir = normalize(vWorldPosition);
 
-        // 空間のゆらぎ（緩やかにモヤが漂う）
         vec3 flow = vec3(
           sin(dir.y * 2.6 + uTime * 0.18) * 0.16,
           cos(dir.z * 2.4 - uTime * 0.15) * 0.16,
@@ -413,21 +411,18 @@ function createAnimatedDreamSky() {
         );
         vec3 p = dir + flow;
 
-        // 点在するピンクの夢モヤ
         float pink1 = mistPocket(p, normalize(vec3(0.75, 0.35, 0.45)), 0.72);
         float pink2 = mistPocket(p, normalize(vec3(-0.65, -0.25, 0.68)), 0.68);
         float pink3 = mistPocket(p, normalize(vec3(0.15, 0.85, -0.45)), 0.65);
         float pink4 = mistPocket(p, normalize(vec3(-0.35, -0.78, -0.52)), 0.70);
         float pinkMask = clamp(pink1 + pink2 + pink3 + pink4, 0.0, 1.0) * 0.62;
 
-        // 点在するラベンダー紫の夢モヤ
         float purple1 = mistPocket(p, normalize(vec3(-0.78, 0.42, -0.35)), 0.74);
         float purple2 = mistPocket(p, normalize(vec3(0.58, -0.48, -0.62)), 0.70);
         float purple3 = mistPocket(p, normalize(vec3(-0.12, 0.25, 0.94)), 0.64);
         float purple4 = mistPocket(p, normalize(vec3(0.45, -0.82, 0.28)), 0.66);
         float purpleMask = clamp(purple1 + purple2 + purple3 + purple4, 0.0, 1.0) * 0.58;
 
-        // 点在する水色・ピーチの淡い夢モヤ（アクセント）
         float aqua1 = mistPocket(p, normalize(vec3(0.25, 0.55, -0.78)), 0.62);
         float aqua2 = mistPocket(p, normalize(vec3(-0.85, -0.15, -0.45)), 0.60);
         float aquaMask = clamp(aqua1 + aqua2, 0.0, 1.0) * 0.42;
@@ -436,7 +431,6 @@ function createAnimatedDreamSky() {
         float peach2 = mistPocket(p, normalize(vec3(-0.35, 0.78, 0.48)), 0.58);
         float peachMask = clamp(peach1 + peach2, 0.0, 1.0) * 0.40;
 
-        // 純白をベースに、各色のモヤをふんわり重ねる
         vec3 col = uBaseWhite;
         col = mix(col, uMistPink, pinkMask);
         col = mix(col, uMistPurple, purpleMask);
@@ -1819,7 +1813,9 @@ function renderBoxContents() {
 
     const fillRect = document.getElementById("cloud-meter-fill-rect");
     if (fillRect) {
-        const yOffset = 140 - (140 * percent) / 100;
+        const yOffset =
+            CLOUD_METER_VIEWBOX_HEIGHT -
+            (CLOUD_METER_VIEWBOX_HEIGHT * percent) / 100;
         fillRect.setAttribute("y", String(yOffset));
     }
 

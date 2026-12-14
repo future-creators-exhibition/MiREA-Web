@@ -148,6 +148,7 @@ function setupPhotoPicker() {
     const photoInput = document.getElementById("dream-photo-input");
     const uploadStage = document.getElementById("upload-stage");
     const cloudReleaseStage = document.getElementById("cloud-release-stage");
+    const actor = document.getElementById("cloud-swipe-actor");
 
     if (!photoInput) return;
 
@@ -169,6 +170,7 @@ function setupPhotoPicker() {
         uploadStage.classList.add("is-hidden");
         cloudReleaseStage.classList.remove("is-launched");
         cloudReleaseStage.classList.add("is-active");
+        actor?.classList.remove("is-swiping", "is-flying");
 
         swipePhysics.targetY = 0;
         swipePhysics.currentY = 0;
@@ -717,6 +719,7 @@ function setupCloudSwipeGesture() {
         isDragging = true;
         startY = clientY;
         lastDiffY = 0;
+        actor?.classList.add("is-swiping");
     };
 
     const onMove = (clientY) => {
@@ -733,8 +736,10 @@ function setupCloudSwipeGesture() {
     const onUp = async () => {
         if (!isDragging) return;
         isDragging = false;
+        actor?.classList.remove("is-swiping");
 
         if (lastDiffY < -85 && preparedImageDataUrl && !isSubmitting) {
+            actor?.classList.add("is-flying");
             swipePhysics.isLaunched = true;
             swipePhysics.targetY = 6.2;
             swipePhysics.targetScale = 0.18;
@@ -763,6 +768,7 @@ async function enterMireaWorldWithLoading() {
     isSubmitting = true;
 
     const cloudReleaseStage = document.getElementById("cloud-release-stage");
+    const actor = document.getElementById("cloud-swipe-actor");
     const journeyLoading = document.getElementById("journey-loading");
 
     cloudReleaseStage.classList.add("is-launched");
@@ -773,6 +779,7 @@ async function enterMireaWorldWithLoading() {
             sharedWebGL.animFrameId = null;
         }
 
+        actor?.classList.remove("is-swiping", "is-flying");
         cloudReleaseStage.classList.remove("is-active");
         journeyLoading.classList.add("is-active");
     }, 300);
@@ -807,6 +814,7 @@ async function enterMireaWorldWithLoading() {
         swipePhysics.targetScale = 1;
         swipePhysics.targetOpacity = 1;
 
+        actor?.classList.remove("is-swiping", "is-flying");
         journeyLoading.classList.remove("is-active");
         cloudReleaseStage.classList.remove("is-launched");
         cloudReleaseStage.classList.add("is-active");

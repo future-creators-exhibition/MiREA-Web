@@ -1,3 +1,11 @@
+@charset "UTF-8";
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
 html {
     font-size: 62.5%;
     height: 100%;
@@ -140,6 +148,7 @@ body {
                 width: 15.6rem;
                 height: auto;
                 display: block;
+                pointer-events: none;
             }
 
             &__action-btn {
@@ -175,6 +184,7 @@ body {
         flex-direction: column;
         align-items: center;
         justify-content: center;
+        overflow: visible;
         opacity: 0;
         pointer-events: none;
         transition: opacity 0.45s ease;
@@ -197,7 +207,7 @@ body {
             .cloud-release-stage__guide,
             .cloud-release-stage__reselect,
             .cloud-release-stage__shadow {
-                opacity: 0 !important;
+                opacity: 0;
                 transition: opacity 0.3s ease;
             }
         }
@@ -221,24 +231,31 @@ body {
 
         &__actor {
             position: relative;
-            z-index: 2;
+            z-index: 4;
             width: 31rem;
             height: 29rem;
             display: flex;
             align-items: center;
             justify-content: center;
+            overflow: visible;
             touch-action: none;
             user-select: none;
             cursor: grab;
+
+            &.is-swiping,
+            &.is-flying {
+                z-index: 25;
+            }
 
             &:active {
                 cursor: grabbing;
             }
 
             canvas {
-                width: 31rem !important;
-                height: 29rem !important;
+                width: 31rem;
+                height: 29rem;
                 display: block;
+                overflow: visible;
                 pointer-events: none;
             }
         }
