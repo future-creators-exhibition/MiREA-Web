@@ -214,13 +214,14 @@ body {
 
         &__guide {
             position: relative;
-            z-index: 2;
+            z-index: 3;
             margin: 0 0 1.4rem;
             font-size: 1.5rem;
             font-weight: 500;
             letter-spacing: 0.07em;
             color: #464652;
             text-align: center;
+            pointer-events: none;
             opacity: 0;
             transform: translateY(0.8rem);
             transition:
@@ -229,44 +230,43 @@ body {
             animation: mireaFloatGuide 2.4s ease-in-out infinite;
         }
 
+        /* スワイプ操作を受け取る中央のヒットエリア */
         &__actor {
             position: relative;
-            z-index: 4;
+            z-index: 6;
             width: 31rem;
             height: 29rem;
             display: flex;
             align-items: center;
             justify-content: center;
-            overflow: visible;
             touch-action: none;
             user-select: none;
             cursor: grab;
-
-            &.is-swiping,
-            &.is-flying {
-                z-index: 25;
-            }
 
             &:active {
                 cursor: grabbing;
             }
 
+            /* 3Dの雲自体は画面全体(100vw × 100dvh)のcanvasに描画し、上端で切れないようにする */
             canvas {
-                width: 31rem;
-                height: 29rem;
+                position: fixed;
+                inset: 0;
+                width: 100vw;
+                height: 100dvh;
+                z-index: 5;
                 display: block;
-                overflow: visible;
                 pointer-events: none;
             }
         }
 
         &__shadow {
             position: relative;
-            z-index: 1;
+            z-index: 2;
             width: 17.5rem;
             height: 2.6rem;
             margin-top: -1.4rem;
             border-radius: 50%;
+            pointer-events: none;
             background: radial-gradient(
                 ellipse at center,
                 rgba(120, 120, 134, 0.24) 0%,
@@ -279,7 +279,7 @@ body {
 
         &__reselect {
             position: relative;
-            z-index: 2;
+            z-index: 7;
             margin-top: 3.4rem;
             font-size: 1.2rem;
             letter-spacing: 0.05em;

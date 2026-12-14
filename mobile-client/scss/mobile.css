@@ -183,60 +183,66 @@ body {
 }
 .mirea-screen .cloud-release-stage__guide {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   margin: 0 0 1.4rem;
   font-size: 1.5rem;
   font-weight: 500;
   letter-spacing: 0.07em;
   color: #464652;
   text-align: center;
+  pointer-events: none;
   opacity: 0;
   transform: translateY(0.8rem);
   transition: opacity 0.6s ease 0.35s, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.35s;
   animation: mireaFloatGuide 2.4s ease-in-out infinite;
 }
+.mirea-screen .cloud-release-stage {
+  /* スワイプ操作を受け取る中央のヒットエリア */
+}
 .mirea-screen .cloud-release-stage__actor {
   position: relative;
-  z-index: 4;
+  z-index: 6;
   width: 31rem;
   height: 29rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: visible;
   touch-action: none;
   -webkit-user-select: none;
      -moz-user-select: none;
           user-select: none;
   cursor: grab;
 }
-.mirea-screen .cloud-release-stage__actor.is-swiping, .mirea-screen .cloud-release-stage__actor.is-flying {
-  z-index: 25;
-}
 .mirea-screen .cloud-release-stage__actor:active {
   cursor: grabbing;
 }
+.mirea-screen .cloud-release-stage__actor {
+  /* 3Dの雲自体は画面全体(100vw × 100dvh)のcanvasに描画し、上端で切れないようにする */
+}
 .mirea-screen .cloud-release-stage__actor canvas {
-  width: 31rem;
-  height: 29rem;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 5;
   display: block;
-  overflow: visible;
   pointer-events: none;
 }
 .mirea-screen .cloud-release-stage__shadow {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   width: 17.5rem;
   height: 2.6rem;
   margin-top: -1.4rem;
   border-radius: 50%;
+  pointer-events: none;
   background: radial-gradient(ellipse at center, rgba(120, 120, 134, 0.24) 0%, rgba(120, 120, 134, 0.09) 55%, transparent 78%);
   filter: blur(0.4rem);
   transform-origin: center center;
 }
 .mirea-screen .cloud-release-stage__reselect {
   position: relative;
-  z-index: 2;
+  z-index: 7;
   margin-top: 3.4rem;
   font-size: 1.2rem;
   letter-spacing: 0.05em;

@@ -94,12 +94,21 @@ function ensureCloudModelLoaded() {
     return cloudLoadPromise;
 }
 
+function resizeThreeCanvas() {
+    if (!sharedWebGL) return;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    sharedWebGL.camera.aspect = width / height;
+    sharedWebGL.camera.updateProjectionMatrix();
+    sharedWebGL.renderer.setSize(width, height, false);
+}
+
 function initThreeEngine() {
     const canvas = document.getElementById("cloud-character-canvas");
     if (!canvas || typeof THREE === "undefined") return;
 
-    const width = 310;
-    const height = 290;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
 
     const renderer = new THREE.WebGLRenderer({
         canvas,
@@ -112,8 +121,8 @@ function initThreeEngine() {
     renderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 50);
-    camera.position.set(0, 0, 6.8);
+    const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 50);
+    camera.position.set(0, 0, 12.2);
 
     const cloudRoot = new THREE.Group();
     scene.add(cloudRoot);
@@ -126,6 +135,7 @@ function initThreeEngine() {
         animFrameId: null,
     };
 
+    window.addEventListener("resize", resizeThreeCanvas);
     ensureCloudModelLoaded();
 }
 
@@ -532,6 +542,7 @@ async function showCloudEmergingFromDepth(paletteHex) {
     if (!sharedWebGL) initThreeEngine();
     if (!sharedWebGL) return;
 
+    resizeThreeCanvas();
     const { renderer, scene, camera, cloudRoot } = sharedWebGL;
 
     if (sharedWebGL.animFrameId) {
@@ -726,7 +737,7 @@ function setupCloudSwipeGesture() {
         if (!isDragging) return;
         lastDiffY = clientY - startY;
         const clampedPx = lastDiffY < 0 ? lastDiffY : lastDiffY * 0.22;
-        const worldY = -clampedPx * 0.013;
+        const worldY = -clampedPx * 0.015;
         const progress = Math.min(1, Math.max(0, -clampedPx / 260));
 
         swipePhysics.targetY = worldY;
@@ -741,7 +752,7 @@ function setupCloudSwipeGesture() {
         if (lastDiffY < -85 && preparedImageDataUrl && !isSubmitting) {
             actor?.classList.add("is-flying");
             swipePhysics.isLaunched = true;
-            swipePhysics.targetY = 6.2;
+            swipePhysics.targetY = 8.5;
             swipePhysics.targetScale = 0.18;
             swipePhysics.targetOpacity = 0;
 
