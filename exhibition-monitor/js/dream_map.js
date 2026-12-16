@@ -620,7 +620,6 @@ function createYumetSparkleSystem() {
     canvas.height = 64;
     const ctx = canvas.getContext("2d");
 
-    // 四芒星（ダイヤ型の光）を描画
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
     ctx.moveTo(32, 4);
@@ -1335,11 +1334,11 @@ function createColoredCloudInstance(
         transparent: false,
     });
 
-    const eyeMeshes = [];
+    const rawEyeMeshes = [];
     outerCloudModel.traverse((child) => {
         if (child.isMesh) {
             if (isEyeMesh(child, cloudBox)) {
-                eyeMeshes.push(child);
+                rawEyeMeshes.push(child);
                 child.material = pureWhiteEyeMat;
                 child.renderOrder = 4;
             } else {
@@ -1350,22 +1349,44 @@ function createColoredCloudInstance(
     });
     wrapper.add(outerCloudModel);
 
-    if (eyeMeshes.length === 0) {
-        const eyeGroup = new THREE.Group();
+    // 目の中心座標を基準とした専用ピボットを作り、ピボットごと瞬きさせることで歪みを防ぐ
+    wrapper.updateMatrixWorld(true);
+    const eyePivots = [];
+
+    if (rawEyeMeshes.length > 0) {
+        const eyesBox = new THREE.Box3();
+        for (const m of rawEyeMeshes) {
+            eyesBox.expandByObject(m);
+        }
+        const eyeCenterWorld = eyesBox.getCenter(new THREE.Vector3());
+        const eyeCenterLocal = wrapper.worldToLocal(eyeCenterWorld.clone());
+
+        const eyePivot = new THREE.Group();
+        eyePivot.position.copy(eyeCenterLocal);
+        wrapper.add(eyePivot);
+
+        for (const m of rawEyeMeshes) {
+            eyePivot.attach(m);
+        }
+        eyePivots.push(eyePivot);
+    } else {
+        const eyePivot = new THREE.Group();
+        eyePivot.position.set(0, 0.22, 1.88);
+
         const eyeGeo = new THREE.CapsuleGeometry(0.12, 0.46, 6, 12);
         const leftEye = new THREE.Mesh(eyeGeo, pureWhiteEyeMat);
         const rightEye = new THREE.Mesh(eyeGeo, pureWhiteEyeMat);
 
-        leftEye.position.set(-0.42, 0.22, 1.88);
-        rightEye.position.set(0.42, 0.22, 1.88);
+        leftEye.position.set(-0.42, 0, 0);
+        rightEye.position.set(0.42, 0, 0);
         leftEye.rotation.z = -0.08;
         rightEye.rotation.z = -0.08;
         leftEye.renderOrder = 4;
         rightEye.renderOrder = 4;
 
-        eyeGroup.add(leftEye, rightEye);
-        wrapper.add(eyeGroup);
-        eyeMeshes.push(leftEye, rightEye);
+        eyePivot.add(leftEye, rightEye);
+        wrapper.add(eyePivot);
+        eyePivots.push(eyePivot);
     }
 
     let myRing = null;
@@ -1395,7 +1416,7 @@ function createColoredCloudInstance(
     bubbleSprite.visible = false;
     wrapper.add(bubbleSprite);
 
-    return { wrapper, bubbleSprite, myRing, eyeMeshes };
+    return { wrapper, bubbleSprite, myRing, eyePivots };
 }
 
 function createSoftGlowSprite(threeColor) {
@@ -1536,7 +1557,7 @@ function spawnInitialClouds() {
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
         const posY = cluster.y + (Math.random() - 0.5) * 4.5;
 
-        const { wrapper, bubbleSprite, myRing, eyeMeshes } =
+        const { wrapper, bubbleSprite, myRing, eyePivots } =
             createColoredCloudInstance(pal[0], false, pal);
         wrapper.position.set(posX, posY, posZ);
         wrapper.visible = activeTab === "mirea";
@@ -1546,7 +1567,7 @@ function spawnInitialClouds() {
             mesh: wrapper,
             bubbleSprite,
             myRing,
-            eyeMeshes,
+            eyePivots,
             dreamMeta: null,
             isMine: false,
             state: "FLOATING",
@@ -1576,7 +1597,7 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
     const posZ = cluster.z + Math.sin(localAngle) * localDist;
     const posY = cluster.y + (Math.random() - 0.5) * 3.0;
 
-    const { wrapper, bubbleSprite, myRing, eyeMeshes } =
+    const { wrapper, bubbleSprite, myRing, eyePivots } =
         createColoredCloudInstance(
             dreamMeta.colorHex,
             isMine,
@@ -1590,7 +1611,7 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
         mesh: wrapper,
         bubbleSprite,
         myRing,
-        eyeMeshes,
+        eyePivots,
         dreamMeta,
         isMine,
         state: "FLOATING",
@@ -1623,7 +1644,7 @@ function spawnCloudFromUfoBottom(
     const palette = dreamMeta
         ? dreamMeta.paletteHex
         : buildFallbackPalette(tintHexColor);
-    const { wrapper, bubbleSprite, myRing, eyeMeshes } =
+    const { wrapper, bubbleSprite, myRing, eyePivots } =
         createColoredCloudInstance(tintHexColor, isMine, palette);
 
     const ufoBaseY = ufoGroup ? ufoGroup.position.y : 0;
@@ -1649,7 +1670,7 @@ function spawnCloudFromUfoBottom(
         mesh: wrapper,
         bubbleSprite,
         myRing,
-        eyeMeshes,
+        eyePivots,
         dreamMeta,
         isMine,
         state: "UFO_BEAM_DROP",
@@ -2062,7 +2083,7 @@ function renderBoxContents() {
 }
 
 function updateEyeBlink(avatar, elapsed) {
-    if (!avatar || !avatar.eyeMeshes || avatar.eyeMeshes.length === 0) return;
+    if (!avatar || !avatar.eyePivots || avatar.eyePivots.length === 0) return;
     const blinkCycle = (elapsed + (avatar.blinkOffset || 0)) % 3.6;
     const scaleY =
         blinkCycle > 3.38 && blinkCycle < 3.55
@@ -2072,8 +2093,8 @@ function updateEyeBlink(avatar, elapsed) {
               )
             : 1.0;
 
-    for (let i = 0; i < avatar.eyeMeshes.length; i++) {
-        avatar.eyeMeshes[i].scale.y = scaleY;
+    for (let i = 0; i < avatar.eyePivots.length; i++) {
+        avatar.eyePivots[i].scale.y = scaleY;
     }
 }
 
