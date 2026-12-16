@@ -101,19 +101,19 @@ let lightboxCurrentDreamId = null;
 
 // yumetタブ専用インタラクション＆空間演出状態
 let yumetSparkles = null;
-let yumetAmbientDust = null;
+let yumetDistantCloudsGroup = null;
+let yumetDistantCloudItems = [];
 let yumetHaloRing = null;
 let shootingStarGroup = null;
 const shootingStarState = {
     active: false,
     progress: 0,
     duration: 1.6,
-    cooldown: 2.5,
+    cooldown: 3.0,
     startPos: new THREE.Vector3(),
     endPos: new THREE.Vector3(),
 };
 const yumetSparkleData = [];
-const yumetAmbientData = [];
 const yumetInteraction = {
     isPointerDown: false,
     downTime: 0,
@@ -301,6 +301,7 @@ async function init() {
     await loadCloudModel();
 
     populateUfoDomeClouds();
+    createYumetDistantClouds();
     initDreamClusters();
     spawnInitialClouds();
 
@@ -625,10 +626,10 @@ function createCelestialGridDome() {
 }
 
 // ==========================================
-//  yumetタブ専用：集めた夢に応じて増えるキラキラパーティクル
+//  yumetタブ専用：集めた夢に応じて増える控えめなキラキラ星（最大12個）
 // ==========================================
 function createYumetSparkleSystem() {
-    const maxSparkles = 36;
+    const maxSparkles = 12;
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 64;
@@ -647,17 +648,17 @@ function createYumetSparkleSystem() {
     const positions = new Float32Array(maxSparkles * 3);
 
     for (let i = 0; i < maxSparkles; i++) {
-        const angle = (i / maxSparkles) * Math.PI * 2 + Math.random() * 0.5;
-        const radius = 3.2 + Math.random() * 4.5;
-        const yOffset = (Math.random() - 0.45) * 5.2;
+        const angle = (i / maxSparkles) * Math.PI * 2 + Math.random() * 0.4;
+        const radius = 3.6 + Math.random() * 3.8;
+        const yOffset = (Math.random() - 0.45) * 4.4;
 
         yumetSparkleData.push({
             angle,
             radius,
             yOffset,
             speed:
-                (Math.random() > 0.5 ? 1 : -1) * (0.25 + Math.random() * 0.35),
-            bobSpeed: 1.2 + Math.random() * 1.4,
+                (Math.random() > 0.5 ? 1 : -1) * (0.2 + Math.random() * 0.25),
+            bobSpeed: 1.0 + Math.random() * 1.1,
             phase: Math.random() * Math.PI * 2,
         });
 
@@ -673,9 +674,9 @@ function createYumetSparkleSystem() {
     const material = new THREE.PointsMaterial({
         map: texture,
         color: 0xfff8ff,
-        size: 0.95,
+        size: 0.72,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.8,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
     });
@@ -686,73 +687,10 @@ function createYumetSparkleSystem() {
 }
 
 // ==========================================
-//  yumetタブ専用：画面の寂しさを埋める流れ星＆パステル浮遊光の粒＆オーラリング
+//  yumetタブ専用：オーラリング＆ときどき横切る流れ星
 // ==========================================
 function createYumetAtmosphereEffects() {
-    // 1. パステルカラーの夢の光の粒（背景空間にふわふわ漂う）
-    const dustCount = 48;
-    const dustPositions = new Float32Array(dustCount * 3);
-    const dustColors = new Float32Array(dustCount * 3);
-    const pastelHexes = [0xff9ec7, 0xc9a6ff, 0x9ce5ff, 0xffe49e, 0xffb8e2];
-
-    const dotCanvas = document.createElement("canvas");
-    dotCanvas.width = 48;
-    dotCanvas.height = 48;
-    const dCtx = dotCanvas.getContext("2d");
-    const dGrad = dCtx.createRadialGradient(24, 24, 2, 24, 24, 22);
-    dGrad.addColorStop(0, "rgba(255,255,255,1)");
-    dGrad.addColorStop(0.5, "rgba(255,255,255,0.5)");
-    dGrad.addColorStop(1, "rgba(255,255,255,0)");
-    dCtx.fillStyle = dGrad;
-    dCtx.fillRect(0, 0, 48, 48);
-    const dustTexture = new THREE.CanvasTexture(dotCanvas);
-
-    for (let i = 0; i < dustCount; i++) {
-        const rx = (Math.random() - 0.5) * 24;
-        const ry = (Math.random() - 0.5) * 26;
-        const rz = (Math.random() - 0.5) * 18 - 4;
-
-        yumetAmbientData.push({
-            baseX: rx,
-            baseY: ry,
-            baseZ: rz,
-            speedY: 0.25 + Math.random() * 0.45,
-            swaySpeed: 0.6 + Math.random() * 0.8,
-            swayRadius: 0.6 + Math.random() * 1.2,
-            phase: Math.random() * Math.PI * 2,
-        });
-
-        dustPositions[i * 3] = rx;
-        dustPositions[i * 3 + 1] = ry;
-        dustPositions[i * 3 + 2] = rz;
-
-        const c = new THREE.Color(pastelHexes[i % pastelHexes.length]);
-        dustColors[i * 3] = c.r;
-        dustColors[i * 3 + 1] = c.g;
-        dustColors[i * 3 + 2] = c.b;
-    }
-
-    const dustGeo = new THREE.BufferGeometry();
-    dustGeo.setAttribute(
-        "position",
-        new THREE.BufferAttribute(dustPositions, 3),
-    );
-    dustGeo.setAttribute("color", new THREE.BufferAttribute(dustColors, 3));
-
-    const dustMat = new THREE.PointsMaterial({
-        map: dustTexture,
-        size: 1.35,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.82,
-        depthWrite: false,
-    });
-
-    yumetAmbientDust = new THREE.Points(dustGeo, dustMat);
-    yumetAmbientDust.visible = false;
-    scene.add(yumetAmbientDust);
-
-    // 2. ユメットの周りを囲む淡い光のオーラリング
+    // 1. ユメットの周りを囲む淡い光のオーラリング
     const haloGeo = new THREE.RingGeometry(3.8, 3.92, 64);
     const haloMat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
@@ -765,31 +703,95 @@ function createYumetAtmosphereEffects() {
     yumetHaloRing.visible = false;
     scene.add(yumetHaloRing);
 
-    // 3. 遠くの空を横切る流れ星（シューティングスター）
+    // 2. 遠くの空をときどき横切る流れ星
     shootingStarGroup = new THREE.Group();
     const headMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.18, 12, 12),
+        new THREE.SphereGeometry(0.16, 12, 12),
         new THREE.MeshBasicMaterial({
             color: 0xffffff,
             transparent: true,
-            opacity: 0.95,
+            opacity: 0.9,
         }),
     );
-    const tailGeo = new THREE.ConeGeometry(0.14, 4.2, 12);
+    const tailGeo = new THREE.ConeGeometry(0.12, 3.8, 12);
     tailGeo.rotateZ(Math.PI / 2);
-    tailGeo.translate(-2.1, 0, 0);
+    tailGeo.translate(-1.9, 0, 0);
     const tailMesh = new THREE.Mesh(
         tailGeo,
         new THREE.MeshBasicMaterial({
             color: 0xffd6ec,
             transparent: true,
-            opacity: 0.55,
+            opacity: 0.5,
             depthWrite: false,
         }),
     );
     shootingStarGroup.add(headMesh, tailMesh);
     shootingStarGroup.visible = false;
     scene.add(shootingStarGroup);
+}
+
+// ==========================================
+//  yumetタブ専用：遠くの背景に浮かぶ他のミレアの雲たち
+// ==========================================
+function createYumetDistantClouds() {
+    yumetDistantCloudsGroup = new THREE.Group();
+    yumetDistantCloudsGroup.visible = false;
+    scene.add(yumetDistantCloudsGroup);
+
+    yumetDistantCloudItems = [];
+
+    const distantPalettes = [
+        [0xff9ec7, 0xc9a6ff, 0xffe49e],
+        [0x8cc8ff, 0xb8f2e6, 0xe6d6ff],
+        [0xc9a6ff, 0xff9ebb, 0xfff0b3],
+        [0xffbe94, 0xff8ec2, 0xfff2cc],
+        [0x94e5c4, 0x8cc8ff, 0xf3e8ff],
+        [0xffa6d6, 0xb5b8ff, 0xffe8c2],
+        [0x9ce5ff, 0xffb8e2, 0xfff8d6],
+        [0xd8b4ff, 0xffa8c8, 0xc4f0ff],
+    ];
+
+    // ユメットの奥側（後方〜左右の遠景）にバランスよく配置する座標プリセット
+    const placements = [
+        { x: -11.5, y: 7.2, z: -18.0, scale: 0.34, yaw: 0.35 },
+        { x: 12.2, y: 6.0, z: -20.0, scale: 0.31, yaw: -0.45 },
+        { x: -8.8, y: -5.8, z: -15.5, scale: 0.38, yaw: 0.25 },
+        { x: 9.8, y: -5.2, z: -16.5, scale: 0.36, yaw: -0.3 },
+        { x: -15.0, y: 0.8, z: -24.0, scale: 0.27, yaw: 0.5 },
+        { x: 15.5, y: 1.4, z: -25.0, scale: 0.26, yaw: -0.5 },
+        { x: -4.2, y: 9.8, z: -22.0, scale: 0.28, yaw: 0.15 },
+        { x: 5.0, y: -8.5, z: -21.0, scale: 0.29, yaw: -0.2 },
+    ];
+
+    for (let i = 0; i < placements.length; i++) {
+        const spec = placements[i];
+        const pal = distantPalettes[i % distantPalettes.length];
+        const { wrapper, bubbleSprite, eyePivots } = createColoredCloudInstance(
+            pal[0],
+            false,
+            pal,
+        );
+        bubbleSprite.visible = false;
+
+        wrapper.position.set(spec.x, spec.y, spec.z);
+        wrapper.scale.setScalar(spec.scale);
+        wrapper.rotation.y = CLOUD_FRONT_YAW + spec.yaw;
+
+        yumetDistantCloudsGroup.add(wrapper);
+
+        yumetDistantCloudItems.push({
+            mesh: wrapper,
+            eyePivots,
+            baseX: spec.x,
+            baseY: spec.y,
+            baseZ: spec.z,
+            baseYaw: CLOUD_FRONT_YAW + spec.yaw,
+            phase: Math.random() * Math.PI * 2,
+            bobSpeed: 0.9 + Math.random() * 0.7,
+            driftSpeed: 0.35 + Math.random() * 0.3,
+            blinkOffset: Math.random() * 4.0,
+        });
+    }
 }
 
 // ==========================================
@@ -1908,7 +1910,6 @@ function setupBoxSheetSwipeToClose() {
         "touchstart",
         (e) => {
             if (!sheet.classList.contains("is-open")) return;
-            // グリッド内が下にスクロールされている途中なら通常のスクロールを優先
             if (
                 pocketGrid &&
                 pocketGrid.contains(e.target) &&
@@ -1931,7 +1932,6 @@ function setupBoxSheetSwipeToClose() {
             if (!isDraggingSheet) return;
             const dy = e.touches[0].clientY - startY;
 
-            // 上方向へのスワイプならシート操作を解除
             if (dy < 0) {
                 isDraggingSheet = false;
                 sheet.style.transition = "";
@@ -1951,7 +1951,6 @@ function setupBoxSheetSwipeToClose() {
         sheet.style.transition = "";
         sheet.style.transform = "";
 
-        // 80px以上下に引き下げたら閉じる
         if (currentDeltaY > 80) {
             closeBoxSheet();
         }
@@ -2002,7 +2001,6 @@ function setupYumetTouchInteraction(domElement) {
                 e.clientY - yumetInteraction.downY,
             );
 
-            // 短いタップなら「ぷるん」と弾んで吹き出しを出す
             if (elapsedTap < 320 && moveDist < 24) {
                 yumetInteraction.bounceVelocity = 0.24;
                 yumetInteraction.squashTime = 0.48;
@@ -2021,7 +2019,6 @@ function setupYumetTouchInteraction(domElement) {
             }
         }
 
-        // 指を離したら正面へゆっくり視線を戻す
         yumetInteraction.targetLookX = 0;
         yumetInteraction.targetLookY = 0;
     };
@@ -2073,8 +2070,8 @@ function applyYumetFocusVisibility(isYumetTab) {
     if (yumetSparkles) {
         yumetSparkles.visible = isYumetTab;
     }
-    if (yumetAmbientDust) {
-        yumetAmbientDust.visible = isYumetTab;
+    if (yumetDistantCloudsGroup) {
+        yumetDistantCloudsGroup.visible = isYumetTab;
     }
     if (yumetHaloRing) {
         yumetHaloRing.visible = isYumetTab;
@@ -2466,11 +2463,11 @@ function updateYumetSoloView(delta, elapsed) {
         }
     }
 
-    // 集めた夢の数（0〜10個）に応じてキラキラパーティクルを更新
+    // 集めた夢の数（0〜10個）に応じてキラキラ星を更新（最大12個）
     if (yumetSparkles) {
         const activeCount = Math.min(
             yumetSparkleData.length,
-            4 + collectedDreams.length * 3,
+            2 + collectedDreams.length,
         );
         yumetSparkles.geometry.setDrawRange(0, activeCount);
         yumetSparkles.position.set(p.x, p.y, p.z);
@@ -2487,23 +2484,19 @@ function updateYumetSoloView(delta, elapsed) {
         yumetSparkles.geometry.attributes.position.needsUpdate = true;
     }
 
-    // パステルカラーの夢の光の粒を更新
-    if (yumetAmbientDust) {
-        yumetAmbientDust.position.set(p.x, p.y, p.z);
-        const dArr = yumetAmbientDust.geometry.attributes.position.array;
-        for (let i = 0; i < yumetAmbientData.length; i++) {
-            const d = yumetAmbientData[i];
-            d.baseY += d.speedY * delta;
-            if (d.baseY > 13) d.baseY = -13;
-            dArr[i * 3] =
-                d.baseX +
-                Math.sin(elapsed * d.swaySpeed + d.phase) * d.swayRadius;
-            dArr[i * 3 + 1] = d.baseY;
-            dArr[i * 3 + 2] =
-                d.baseZ +
-                Math.cos(elapsed * d.swaySpeed + d.phase) * d.swayRadius;
+    // 遠くの背景に浮かぶ他のミレアの雲たちを更新
+    if (yumetDistantCloudsGroup) {
+        yumetDistantCloudsGroup.position.set(p.x, myCloudAvatar.baseY, p.z);
+        for (let i = 0; i < yumetDistantCloudItems.length; i++) {
+            const d = yumetDistantCloudItems[i];
+            d.mesh.position.x =
+                d.baseX + Math.sin(elapsed * d.driftSpeed + d.phase) * 0.85;
+            d.mesh.position.y =
+                d.baseY + Math.cos(elapsed * d.bobSpeed + d.phase) * 0.45;
+            d.mesh.rotation.y =
+                d.baseYaw + Math.sin(elapsed * 0.5 + d.phase) * 0.14;
+            updateEyeBlink(d, elapsed);
         }
-        yumetAmbientDust.geometry.attributes.position.needsUpdate = true;
     }
 
     // オーラリングをユメットの周りにゆっくり脈動配置
@@ -2526,7 +2519,7 @@ function updateYumetSoloView(delta, elapsed) {
                 const dir = Math.random() > 0.5 ? 1 : -1;
                 const startY = 4 + Math.random() * 7;
                 const endY = startY - (4 + Math.random() * 4);
-                const zDepth = p.z - 12 - Math.random() * 8;
+                const zDepth = p.z - 14 - Math.random() * 8;
 
                 shootingStarState.startPos.set(p.x - dir * 18, startY, zDepth);
                 shootingStarState.endPos.set(p.x + dir * 18, endY, zDepth);
@@ -2543,7 +2536,7 @@ function updateYumetSoloView(delta, elapsed) {
             shootingStarState.progress += delta / shootingStarState.duration;
             if (shootingStarState.progress >= 1) {
                 shootingStarState.active = false;
-                shootingStarState.cooldown = 3.5 + Math.random() * 4.5;
+                shootingStarState.cooldown = 4.0 + Math.random() * 4.5;
                 shootingStarGroup.visible = false;
             } else {
                 shootingStarGroup.position.lerpVectors(
