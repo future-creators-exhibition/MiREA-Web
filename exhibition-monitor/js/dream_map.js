@@ -751,7 +751,6 @@ function createYumetDistantClouds() {
         [0xd8b4ff, 0xffa8c8, 0xc4f0ff],
     ];
 
-    // ユメットの奥側（後方〜左右の遠景）にバランスよく配置する座標プリセット
     const placements = [
         { x: -11.5, y: 7.2, z: -18.0, scale: 0.34, yaw: 0.35 },
         { x: 12.2, y: 6.0, z: -20.0, scale: 0.31, yaw: -0.45 },
@@ -803,7 +802,6 @@ function createYouBadgeSprite() {
     canvas.height = 128;
     const ctx = canvas.getContext("2d");
 
-    // 柔らかい影付き白ピル背景
     ctx.save();
     ctx.shadowColor = "rgba(217, 107, 152, 0.38)";
     ctx.shadowBlur = 14;
@@ -814,14 +812,12 @@ function createYouBadgeSprite() {
     ctx.fill();
     ctx.restore();
 
-    // ピンクの縁取り
     ctx.strokeStyle = "#f279ab";
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.roundRect(44, 24, 168, 66, 33);
     ctx.stroke();
 
-    // 下向きの小さな吹き出し三角
     ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
     ctx.beginPath();
     ctx.moveTo(116, 89);
@@ -838,7 +834,6 @@ function createYouBadgeSprite() {
     ctx.lineTo(140, 90);
     ctx.stroke();
 
-    // 「YOU」テキスト
     ctx.fillStyle = "#e05591";
     ctx.font = "900 36px 'Quicksand', 'Nunito', sans-serif";
     ctx.textAlign = "center";
@@ -1536,7 +1531,6 @@ function createColoredCloudInstance(
     });
     wrapper.add(outerCloudModel);
 
-    // 目の中心座標を基準とした専用ピボットを作り、ピボットごと瞬きさせることで歪みを防ぐ
     wrapper.updateMatrixWorld(true);
     const eyePivots = [];
 
@@ -1591,7 +1585,6 @@ function createColoredCloudInstance(
         myRing.position.y = -1.85;
         wrapper.add(myRing);
 
-        // mireaタブで自分の場所がすぐわかる「YOU」頭上バッジ
         youBadge = createYouBadgeSprite();
         youBadge.position.set(0, 3.65, 0);
         youBadge.visible = activeTab === "mirea";
@@ -2165,12 +2158,13 @@ function switchExploreTab(tabName) {
             myCloudAvatar.mesh.rotation.set(0, CLOUD_FRONT_YAW, 0);
 
             const p = myCloudAvatar.mesh.position;
+            const anchorY = myCloudAvatar.baseY;
             camera.position.set(
                 p.x,
-                p.y + YUMET_CAM_OFFSET_Y,
+                anchorY + YUMET_CAM_OFFSET_Y,
                 p.z + YUMET_CAM_OFFSET_Z,
             );
-            camera.lookAt(p.x, p.y, p.z);
+            camera.lookAt(p.x, anchorY, p.z);
         }
     }
 }
@@ -2385,6 +2379,7 @@ function updateYumetSoloView(delta, elapsed) {
     if (!myCloudAvatar) return;
 
     const p = myCloudAvatar.mesh.position;
+    const anchorY = myCloudAvatar.baseY;
 
     // タップ時の弾み物理演算
     if (
@@ -2427,7 +2422,7 @@ function updateYumetSoloView(delta, elapsed) {
     );
 
     const idleBob = Math.sin(elapsed * 2.0) * 0.28;
-    p.y = myCloudAvatar.baseY + idleBob + yumetInteraction.bounceOffset;
+    p.y = anchorY + idleBob + yumetInteraction.bounceOffset;
 
     myCloudAvatar.mesh.rotation.y =
         CLOUD_FRONT_YAW +
@@ -2463,14 +2458,14 @@ function updateYumetSoloView(delta, elapsed) {
         }
     }
 
-    // 集めた夢の数（0〜10個）に応じてキラキラ星を更新（最大12個）
+    // 集めた夢の数（0〜10個）に応じてキラキラ星を更新（最大12個・基準高さに固定）
     if (yumetSparkles) {
         const activeCount = Math.min(
             yumetSparkleData.length,
             2 + collectedDreams.length,
         );
         yumetSparkles.geometry.setDrawRange(0, activeCount);
-        yumetSparkles.position.set(p.x, p.y, p.z);
+        yumetSparkles.position.set(p.x, anchorY, p.z);
 
         const posArr = yumetSparkles.geometry.attributes.position.array;
         for (let i = 0; i < activeCount; i++) {
@@ -2486,7 +2481,7 @@ function updateYumetSoloView(delta, elapsed) {
 
     // 遠くの背景に浮かぶ他のミレアの雲たちを更新
     if (yumetDistantCloudsGroup) {
-        yumetDistantCloudsGroup.position.set(p.x, myCloudAvatar.baseY, p.z);
+        yumetDistantCloudsGroup.position.set(p.x, anchorY, p.z);
         for (let i = 0; i < yumetDistantCloudItems.length; i++) {
             const d = yumetDistantCloudItems[i];
             d.mesh.position.x =
@@ -2499,9 +2494,9 @@ function updateYumetSoloView(delta, elapsed) {
         }
     }
 
-    // オーラリングをユメットの周りにゆっくり脈動配置
+    // オーラリングをユメットの基準位置にゆっくり脈動配置（タップ時に一緒に跳ねない）
     if (yumetHaloRing) {
-        yumetHaloRing.position.set(p.x, p.y, p.z - 0.5);
+        yumetHaloRing.position.set(p.x, anchorY, p.z - 0.5);
         yumetHaloRing.lookAt(camera.position);
         const pulse = 1 + Math.sin(elapsed * 1.6) * 0.04;
         yumetHaloRing.scale.setScalar(pulse);
@@ -2517,7 +2512,7 @@ function updateYumetSoloView(delta, elapsed) {
                 shootingStarState.duration = 1.4 + Math.random() * 0.7;
 
                 const dir = Math.random() > 0.5 ? 1 : -1;
-                const startY = 4 + Math.random() * 7;
+                const startY = anchorY + 4 + Math.random() * 6;
                 const endY = startY - (4 + Math.random() * 4);
                 const zDepth = p.z - 14 - Math.random() * 8;
 
@@ -2548,12 +2543,13 @@ function updateYumetSoloView(delta, elapsed) {
         }
     }
 
+    // カメラ位置を基準高さ(anchorY)に固定し、タップしても周りの雲や背景が動かないようにする
     camera.position.set(
-        p.x + yumetInteraction.currentLookX * 0.65,
-        p.y + YUMET_CAM_OFFSET_Y - yumetInteraction.currentLookY * 0.45,
+        p.x,
+        anchorY + YUMET_CAM_OFFSET_Y,
         p.z + YUMET_CAM_OFFSET_Z,
     );
-    camera.lookAt(p.x, p.y, p.z);
+    camera.lookAt(p.x, anchorY, p.z);
 }
 
 function animate() {
@@ -2657,7 +2653,6 @@ function updateCloudAvatars(delta, elapsed) {
             continue;
         }
 
-        // 頭上YOUバッジのふわふわ上下アニメーション
         if (a.youBadge && a.youBadge.visible) {
             a.youBadge.position.y = 3.65 + Math.sin(elapsed * 2.8) * 0.22;
         }
