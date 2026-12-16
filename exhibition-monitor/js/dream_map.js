@@ -235,7 +235,7 @@ async function init() {
     const container = document.getElementById("canvas-container");
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xfff8fb, 0.0013);
+    scene.fog = new THREE.FogExp2(0xfff6fa, 0.0012);
 
     camera = new THREE.PerspectiveCamera(
         50,
@@ -252,7 +252,7 @@ async function init() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.04;
     renderer.domElement.style.touchAction = "none";
     container.appendChild(renderer.domElement);
 
@@ -285,7 +285,7 @@ async function init() {
         loadSavedBoxState();
         appEl.classList.remove("is-monitor-mode");
         controls.enabled = true;
-        camera.position.set(24, 13, 56);
+        camera.position.set(18, 12, 58);
         setupExploreUI();
         setupBoxSheetSwipeToClose();
         setupYumetTouchInteraction(renderer.domElement);
@@ -384,17 +384,23 @@ function buildFallbackPalette(baseHex) {
     return [c1.getHex(), c2.getHex(), c3.getHex()];
 }
 
+// ==========================================
+//  クレイ（粘土・陶器）風の立体陰影を出す3点ライティング
+// ==========================================
 function setupLights() {
-    const hemiLight = new THREE.HemisphereLight(0xfffaf4, 0xf2d5e5, 1.75);
+    // 影側を少しローズラベンダーにして立体感と丸みを強調
+    const hemiLight = new THREE.HemisphereLight(0xfff9f3, 0xd8a8c2, 1.35);
     hemiLight.position.set(0, 90, 0);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff3e6, 1.35);
-    dirLight.position.set(35, 65, 45);
+    // メインの暖色キーライト（斜め上から陰影を作る）
+    const dirLight = new THREE.DirectionalLight(0xfff2e3, 1.55);
+    dirLight.position.set(32, 58, 42);
     scene.add(dirLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffcbe2, 0.85);
-    rimLight.position.set(-40, 20, -35);
+    // 輪郭を柔らかく浮かび上がらせるリムライト
+    const rimLight = new THREE.DirectionalLight(0xffbfd8, 0.95);
+    rimLight.position.set(-42, 18, -32);
     scene.add(rimLight);
 }
 
@@ -883,32 +889,116 @@ function createSoapBubbleMaterial() {
         vec3 n = normalize(vNormal);
         vec3 v = normalize(vViewDir);
         float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndotv, 1.8);
+        float fresnel = pow(1.0 - ndotv, 1.7);
 
         float phase = n.x * 2.5 + n.y * 2.2 - n.z * 1.9;
-        vec3 pink = vec3(1.0, 0.76, 0.88);
-        vec3 aqua = vec3(0.72, 0.94, 1.0);
-        vec3 gold = vec3(1.0, 0.93, 0.74);
+        vec3 pink = vec3(1.0, 0.72, 0.87);
+        vec3 aqua = vec3(0.68, 0.93, 1.0);
+        vec3 gold = vec3(1.0, 0.92, 0.70);
 
         vec3 irid = mix(pink, aqua, sin(phase) * 0.5 + 0.5);
         irid = mix(irid, gold, cos(phase * 1.4) * 0.5 + 0.5);
 
         vec3 lightDir = normalize(vec3(0.4, 0.85, 0.6));
         vec3 halfVec = normalize(lightDir + v);
-        float spec = pow(max(dot(n, halfVec), 0.0), 48.0);
+        float spec = pow(max(dot(n, halfVec), 0.0), 42.0);
 
-        vec3 col = mix(irid, vec3(1.0), fresnel * 0.65) + vec3(1.0) * spec * 0.9;
-        float alpha = mix(0.14, 0.76, fresnel) + spec * 0.4;
+        vec3 col = mix(irid, vec3(1.0), fresnel * 0.68) + vec3(1.0) * spec * 0.95;
+        float alpha = mix(0.18, 0.82, fresnel) + spec * 0.45;
 
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
       }
     `,
     });
 }
 
 // ==========================================
+//  パステルピンク惑星用の柔らかいグラデーション陰影シェーダー
+// ==========================================
+function createGradientPlanetMaterial(topHex, bottomHex) {
+    return new THREE.ShaderMaterial({
+        uniforms: {
+            uTopColor: { value: new THREE.Color(topHex) },
+            uBottomColor: { value: new THREE.Color(bottomHex) },
+            uLightDir: {
+                value: new THREE.Vector3(0.45, 0.75, 0.55).normalize(),
+            },
+        },
+        vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = normalize(position);
+        vNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+        fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uBottomColor;
+      uniform vec3 uLightDir;
+      varying vec3 vNormal;
+      varying vec3 vLocalPos;
+
+      void main() {
+        float grad = smoothstep(-0.85, 0.85, vLocalPos.y * 0.75 - vLocalPos.x * 0.35);
+        vec3 baseCol = mix(uBottomColor, uTopColor, grad);
+
+        float diff = dot(normalize(vNormal), uLightDir) * 0.5 + 0.5;
+        float shade = mix(0.76, 1.12, pow(diff, 1.2));
+
+        vec3 rim = vec3(1.0, 0.92, 0.96) * pow(1.0 - clamp(abs(vNormal.z), 0.0, 1.0), 2.4) * 0.22;
+        gl_FragColor = vec4(baseCol * shade + rim, 1.0);
+      }
+    `,
+    });
+}
+
+// ==========================================
+//  左側に大きくカーブする正しい三日月ジオメトリ（クレーター位置情報も返す）
+// ==========================================
+function buildCrescentMoonGeometry() {
+    const outerR = 6.9;
+    const innerR = 5.45;
+    const offsetX = 2.45;
+    const offsetY = 0.45;
+
+    // 左半分をぐるっと描く角度（上から左を通って下へ：反時計回り）
+    const startAngle = Math.PI * 0.36; // 右上先端
+    const endAngle = Math.PI * 1.64; // 右下先端
+
+    const topTipX = Math.cos(startAngle) * outerR;
+    const topTipY = Math.sin(startAngle) * outerR;
+    const botTipX = Math.cos(endAngle) * outerR;
+    const botTipY = Math.sin(endAngle) * outerR;
+
+    const innerStartA = Math.atan2(botTipY - offsetY, botTipX - offsetX);
+    const innerEndA = Math.atan2(topTipY - offsetY, topTipX - offsetX);
+
+    const moonShape = new THREE.Shape();
+    moonShape.moveTo(topTipX, topTipY);
+    moonShape.absarc(0, 0, outerR, startAngle, endAngle, false);
+    moonShape.absarc(offsetX, offsetY, innerR, innerStartA, innerEndA, true);
+    moonShape.closePath();
+
+    const extrudeGeo = new THREE.ExtrudeGeometry(moonShape, {
+        depth: 2.1,
+        bevelEnabled: true,
+        bevelSegments: 8,
+        steps: 2,
+        bevelSize: 0.42,
+        bevelThickness: 0.42,
+        curveSegments: 48,
+    });
+
+    // Z方向だけ中央揃えにする（XY座標はそのまま維持してクレーターと一致させる）
+    extrudeGeo.translate(0, 0, -1.05);
+    extrudeGeo.computeVertexNormals();
+    return extrudeGeo;
+}
+
+// ==========================================
 //  パステルピンク×クリーム色の夢の浮島（Dream Floating Island）
-//  1枚目モデルのシルエット＋2枚目の世界観（三日月城・桜の木・螺旋階段・滝・気球・惑星・シャボン玉・雲海）
 // ==========================================
 function createDreamFloatingIsland() {
     islandGroup = new THREE.Group();
@@ -920,59 +1010,58 @@ function createDreamFloatingIsland() {
     islandOrbitingPlanets = [];
     islandBubbles = [];
 
-    // 2枚目画像のようなマットで温かみのあるクレイ／陶器風マテリアル群
+    // 2枚目画像のような温かみのあるクレイ／陶器風マテリアル群
     const milkyWallMat = new THREE.MeshStandardMaterial({
-        color: 0xfff5f6,
-        roughness: 0.55,
-        metalness: 0.04,
+        color: 0xfff6f7,
+        roughness: 0.56,
+        metalness: 0.03,
     });
     const palePinkBaseMat = new THREE.MeshStandardMaterial({
-        color: 0xfad2df,
+        color: 0xf8c8d8,
         roughness: 0.58,
-        metalness: 0.04,
+        metalness: 0.03,
     });
     const deepRoseMat = new THREE.MeshStandardMaterial({
-        color: 0xefa1bc,
+        color: 0xeb92b2,
         roughness: 0.48,
-        metalness: 0.06,
+        metalness: 0.05,
     });
     const peachSakuraMat = new THREE.MeshStandardMaterial({
-        color: 0xf7b9ce,
+        color: 0xf5adc6,
         roughness: 0.54,
         metalness: 0.04,
     });
     const warmCreamMoonMat = new THREE.MeshStandardMaterial({
-        color: 0xfff2d2,
-        emissive: 0xffe4ad,
-        emissiveIntensity: 0.24,
-        roughness: 0.52,
-        metalness: 0.03,
+        color: 0xfff0c8,
+        emissive: 0xffdf9e,
+        emissiveIntensity: 0.18,
+        roughness: 0.54,
+        metalness: 0.02,
     });
     const trunkTaupeMat = new THREE.MeshStandardMaterial({
-        color: 0xc99da8,
+        color: 0xc2929f,
         roughness: 0.65,
         metalness: 0.03,
     });
     const fluffyWhiteCloudMat = new THREE.MeshStandardMaterial({
         color: 0xfffafc,
-        roughness: 0.62,
-        metalness: 0.02,
+        roughness: 0.64,
+        metalness: 0.01,
     });
     const goldAccentMat = new THREE.MeshStandardMaterial({
-        color: 0xffe2a8,
-        emissive: 0xffd584,
-        emissiveIntensity: 0.3,
-        roughness: 0.32,
-        metalness: 0.35,
+        color: 0xffe0a3,
+        emissive: 0xffd178,
+        emissiveIntensity: 0.28,
+        roughness: 0.34,
+        metalness: 0.32,
     });
 
     // ------------------------------------------
-    // 1. 多段円盤の浮島ベース（1枚目＆2枚目の3段リム構造）
+    // 1. 多段円盤の浮島ベース（3段リム構造）
     // ------------------------------------------
     const baseGroup = new THREE.Group();
     islandGroup.add(baseGroup);
 
-    // 上段メインデッキ（丸みのある縁）
     const topDeck = new THREE.Mesh(
         new THREE.CylinderGeometry(12.8, 12.4, 1.35, 64),
         palePinkBaseMat,
@@ -988,7 +1077,6 @@ function createDreamFloatingIsland() {
     topDeckRim.position.y = -0.65;
     baseGroup.add(topDeckRim);
 
-    // デッキ上面の少し淡いクリームピンクの地面プレート
     const groundPlate = new THREE.Mesh(
         new THREE.CylinderGeometry(11.9, 11.9, 0.16, 64),
         milkyWallMat,
@@ -996,7 +1084,6 @@ function createDreamFloatingIsland() {
     groundPlate.position.y = 0.04;
     baseGroup.add(groundPlate);
 
-    // 中段円盤プレート
     const midDeck = new THREE.Mesh(
         new THREE.CylinderGeometry(10.2, 9.5, 1.15, 56),
         deepRoseMat,
@@ -1012,7 +1099,6 @@ function createDreamFloatingIsland() {
     midDeckRim.position.y = -2.25;
     baseGroup.add(midDeckRim);
 
-    // 下段円盤プレート＆丸みのある底部
     const lowDeck = new THREE.Mesh(
         new THREE.CylinderGeometry(7.6, 6.2, 1.1, 48),
         palePinkBaseMat,
@@ -1037,62 +1123,41 @@ function createDreamFloatingIsland() {
     baseGroup.add(bottomBowl);
 
     // ------------------------------------------
-    // 2. 大きな三日月モニュメント（左側〜中央を包む曲線）
+    // 2. 左側に大きくカーブする三日月モニュメント（修正版）
     // ------------------------------------------
     const moonGroup = new THREE.Group();
-    moonGroup.position.set(-2.3, 6.2, -0.4);
-    moonGroup.rotation.z = 0.22;
+    moonGroup.position.set(-0.6, 6.5, -0.35);
+    moonGroup.rotation.z = 0.14;
     islandGroup.add(moonGroup);
 
-    const outerR = 6.9;
-    const innerR = 5.4;
-    const offsetX = 2.45;
-    const offsetY = 0.65;
-
-    const moonShape = new THREE.Shape();
-    const startAngle = -Math.PI * 0.62;
-    const endAngle = Math.PI * 0.62;
-    moonShape.absarc(0, 0, outerR, startAngle, endAngle, false);
-
-    const topTipX = Math.cos(endAngle) * outerR;
-    const topTipY = Math.sin(endAngle) * outerR;
-    const botTipX = Math.cos(startAngle) * outerR;
-    const botTipY = Math.sin(startAngle) * outerR;
-
-    const innerStartA = Math.atan2(topTipY - offsetY, topTipX - offsetX);
-    const innerEndA = Math.atan2(botTipY - offsetY, botTipX - offsetX);
-    moonShape.absarc(offsetX, offsetY, innerR, innerStartA, innerEndA, true);
-    moonShape.closePath();
-
-    const moonExtrudeGeo = new THREE.ExtrudeGeometry(moonShape, {
-        depth: 2.2,
-        bevelEnabled: true,
-        bevelSegments: 8,
-        steps: 2,
-        bevelSize: 0.45,
-        bevelThickness: 0.45,
-        curveSegments: 48,
-    });
-    moonExtrudeGeo.center();
-    const moonMesh = new THREE.Mesh(moonExtrudeGeo, warmCreamMoonMat);
+    const moonGeo = buildCrescentMoonGeometry();
+    const moonMesh = new THREE.Mesh(moonGeo, warmCreamMoonMat);
     moonGroup.add(moonMesh);
 
-    // 三日月表面のクレーター装飾（2枚目の立体クレーター風）
+    // 三日月ボディの肉厚部分（半径4.5〜6.2の左側帯）にぴったり密着するクレーター
     const craterSpecs = [
-        { x: -3.8, y: 1.8, z: 1.45, r: 0.52 },
-        { x: -4.4, y: -0.6, z: 1.42, r: 0.68 },
-        { x: -2.6, y: -3.4, z: 1.44, r: 0.44 },
-        { x: -2.5, y: 4.1, z: 1.4, r: 0.36 },
-        { x: -3.9, y: 0.5, z: -1.45, r: 0.55 },
-        { x: -3.1, y: -2.8, z: -1.44, r: 0.48 },
+        { x: -4.6, y: 2.3, z: 1.44, r: 0.48 },
+        { x: -5.3, y: -0.2, z: 1.44, r: 0.64 },
+        { x: -4.3, y: -3.1, z: 1.44, r: 0.44 },
+        { x: -3.1, y: 4.5, z: 1.42, r: 0.34 },
+        { x: -5.0, y: 1.0, z: -1.44, r: 0.52 },
+        { x: -4.5, y: -2.4, z: -1.44, r: 0.46 },
     ];
     for (const cr of craterSpecs) {
         const ring = new THREE.Mesh(
-            new THREE.TorusGeometry(cr.r, cr.r * 0.22, 10, 24),
+            new THREE.TorusGeometry(cr.r, cr.r * 0.24, 10, 24),
             palePinkBaseMat,
         );
         ring.position.set(cr.x, cr.y, cr.z);
         moonGroup.add(ring);
+
+        const innerPit = new THREE.Mesh(
+            new THREE.CircleGeometry(cr.r * 0.85, 20),
+            peachSakuraMat,
+        );
+        innerPit.position.set(cr.x, cr.y, cr.z > 0 ? cr.z - 0.02 : cr.z + 0.02);
+        if (cr.z < 0) innerPit.rotation.y = Math.PI;
+        moonGroup.add(innerPit);
     }
 
     // ------------------------------------------
@@ -1101,7 +1166,6 @@ function createDreamFloatingIsland() {
     const castleGroup = new THREE.Group();
     islandGroup.add(castleGroup);
 
-    // お城が建つ2段の丸い丘
     const hillLower = new THREE.Mesh(
         new THREE.CylinderGeometry(5.6, 6.4, 1.8, 40),
         palePinkBaseMat,
@@ -1116,7 +1180,6 @@ function createDreamFloatingIsland() {
     hillUpper.position.set(0.7, 2.4, -0.4);
     castleGroup.add(hillUpper);
 
-    // メイン塔の円筒ボディ
     const mainTowerBody = new THREE.Mesh(
         new THREE.CylinderGeometry(2.15, 2.35, 5.2, 36),
         milkyWallMat,
@@ -1124,7 +1187,6 @@ function createDreamFloatingIsland() {
     mainTowerBody.position.set(0.6, 5.6, -0.4);
     castleGroup.add(mainTowerBody);
 
-    // メイン塔の装飾コーニスリング
     for (const ry of [4.2, 6.4, 8.15]) {
         const band = new THREE.Mesh(
             new THREE.TorusGeometry(2.26, 0.16, 12, 40),
@@ -1135,7 +1197,6 @@ function createDreamFloatingIsland() {
         castleGroup.add(band);
     }
 
-    // メイン塔の丸いドーム屋根（2枚目のピンク＋クリームリブ）
     const mainDome = new THREE.Mesh(
         new THREE.SphereGeometry(2.35, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2),
         deepRoseMat,
@@ -1144,7 +1205,6 @@ function createDreamFloatingIsland() {
     mainDome.position.set(0.6, 8.2, -0.4);
     castleGroup.add(mainDome);
 
-    // ドーム屋根のクリーム色縦リブ（6本）
     for (let r = 0; r < 6; r++) {
         const rib = new THREE.Mesh(
             new THREE.TorusGeometry(2.36, 0.07, 8, 24, Math.PI * 0.5),
@@ -1156,7 +1216,6 @@ function createDreamFloatingIsland() {
         castleGroup.add(rib);
     }
 
-    // メイン塔の尖塔フィニアル
     const spireBase = new THREE.Mesh(
         new THREE.SphereGeometry(0.32, 16, 12),
         goldAccentMat,
@@ -1235,26 +1294,26 @@ function createDreamFloatingIsland() {
     subSpire.position.set(3.35, 6.7, -0.7);
     castleGroup.add(subSpire);
 
-    // 三日月とメイン塔を結ぶアーチ橋（1枚目・2枚目の特徴的な橋）
+    // 三日月の内側カーブとメイン塔をしっかり繋ぐアーチ橋
     const bridgeDeck = new THREE.Mesh(
-        new THREE.BoxGeometry(3.5, 0.42, 1.25),
+        new THREE.BoxGeometry(3.8, 0.42, 1.25),
         milkyWallMat,
     );
-    bridgeDeck.position.set(-2.2, 5.8, -0.35);
+    bridgeDeck.position.set(-2.35, 5.9, -0.35);
     castleGroup.add(bridgeDeck);
 
     const bridgeRail = new THREE.Mesh(
-        new THREE.BoxGeometry(3.5, 0.22, 1.36),
+        new THREE.BoxGeometry(3.8, 0.22, 1.36),
         palePinkBaseMat,
     );
-    bridgeRail.position.set(-2.2, 6.08, -0.35);
+    bridgeRail.position.set(-2.35, 6.18, -0.35);
     castleGroup.add(bridgeRail);
 
     const bridgeArch = new THREE.Mesh(
         new THREE.TorusGeometry(1.25, 0.28, 12, 24, Math.PI),
         palePinkBaseMat,
     );
-    bridgeArch.position.set(-2.2, 4.45, -0.35);
+    bridgeArch.position.set(-2.25, 4.55, -0.35);
     castleGroup.add(bridgeArch);
 
     // ------------------------------------------
@@ -1310,7 +1369,6 @@ function createDreamFloatingIsland() {
         treeGroup.add(sphere);
     }
 
-    // 右手前の小さな三角屋根のおうち（2枚目右下）
     const cottageGroup = new THREE.Group();
     cottageGroup.position.set(6.4, 0.12, 4.1);
     cottageGroup.rotation.y = -0.45;
@@ -1356,13 +1414,12 @@ function createDreamFloatingIsland() {
         islandGroup.add(cone);
     }
 
-    // 土台の上や三日月の横に寄り添う小さな雲たち
     const miniCloudClusters = [
-        { x: -5.8, y: 5.4, z: 2.2, s: 0.9 },
-        { x: -3.2, y: 0.45, z: 6.4, s: 0.65 },
-        { x: 2.4, y: 10.6, z: 0.4, s: 0.75 },
-        { x: 7.2, y: -1.8, z: 5.2, s: 0.8 },
-        { x: -8.6, y: -2.1, z: 4.5, s: 0.78 },
+        { x: -5.4, y: 5.1, z: 2.1, s: 0.95 },
+        { x: -3.2, y: 0.45, z: 6.4, s: 0.68 },
+        { x: 2.3, y: 10.6, z: 0.4, s: 0.78 },
+        { x: 7.2, y: -1.8, z: 5.2, s: 0.85 },
+        { x: -8.6, y: -2.1, z: 4.5, s: 0.82 },
     ];
     for (const mc of miniCloudClusters) {
         const cGroup = createSimplePuffyCloudMesh(fluffyWhiteCloudMat);
@@ -1372,7 +1429,7 @@ function createDreamFloatingIsland() {
     }
 
     // ------------------------------------------
-    // 7. 三日月のふもとから土台の縁へ流れ落ちる淡い光の滝（2枚目左下）
+    // 7. 三日月のふもとから土台の縁へ流れ落ちる淡い光の滝（視認性強化版）
     // ------------------------------------------
     waterfallUniforms = {
         uTime: { value: 0 },
@@ -1393,32 +1450,38 @@ function createDreamFloatingIsland() {
       uniform float uTime;
       varying vec2 vUv;
       void main() {
-        float stream = sin(vUv.x * 18.0) * 0.15 + sin(vUv.y * 14.0 + uTime * 3.2) * 0.25;
-        vec3 topCol = vec3(1.0, 0.84, 0.92);
-        vec3 botCol = vec3(1.0, 0.98, 1.0);
-        vec3 col = mix(botCol, topCol, vUv.y) + stream * 0.12;
-        float edgeFade = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
-        float bottomFade = smoothstep(0.0, 0.25, vUv.y);
-        gl_FragColor = vec4(col, edgeFade * bottomFade * 0.78);
+        float streak1 = sin(vUv.x * 24.0) * 0.18;
+        float streak2 = sin(vUv.y * 16.0 - uTime * 3.8) * 0.22;
+        vec3 topCol = vec3(0.96, 0.68, 0.83);
+        vec3 midCol = vec3(1.0, 0.86, 0.94);
+        vec3 botCol = vec3(1.0, 0.99, 1.0);
+
+        vec3 col = mix(topCol, midCol, smoothstep(0.0, 0.55, vUv.y));
+        col = mix(col, botCol, smoothstep(0.55, 1.0, vUv.y));
+        col += (streak1 + streak2) * 0.14;
+
+        float edgeFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+        float bottomFade = smoothstep(1.0, 0.72, vUv.y);
+        gl_FragColor = vec4(col, edgeFade * bottomFade * 0.88);
       }
     `,
     });
 
     const waterfallCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-4.2, 2.2, 2.8),
-        new THREE.Vector3(-4.8, 0.25, 6.2),
-        new THREE.Vector3(-5.1, -0.35, 11.8),
-        new THREE.Vector3(-5.3, -4.8, 12.6),
-        new THREE.Vector3(-5.3, -10.5, 12.6),
+        new THREE.Vector3(-3.9, 2.2, 2.6),
+        new THREE.Vector3(-4.6, 0.25, 6.2),
+        new THREE.Vector3(-5.0, -0.35, 12.1),
+        new THREE.Vector3(-5.2, -5.2, 12.9),
+        new THREE.Vector3(-5.2, -11.2, 12.9),
     ]);
     const waterfallGeo = new THREE.TubeGeometry(
         waterfallCurve,
-        36,
-        0.95,
-        12,
+        40,
+        1.1,
+        14,
         false,
     );
-    waterfallGeo.scale(1.35, 1.0, 0.35);
+    waterfallGeo.scale(1.4, 1.0, 0.35);
     const waterfallMesh = new THREE.Mesh(waterfallGeo, waterfallMat);
     islandGroup.add(waterfallMesh);
 
@@ -1426,13 +1489,13 @@ function createDreamFloatingIsland() {
     // 8. 浮島の周りを螺旋状に巡る光のリング＆キラキラ粒子
     // ------------------------------------------
     const ringConfigs = [
-        { r: 14.5, y: -1.8, tiltX: 0.14, tiltZ: -0.08, opacity: 0.65 },
-        { r: 15.8, y: -2.9, tiltX: -0.12, tiltZ: 0.1, opacity: 0.45 },
-        { r: 8.2, y: -5.4, tiltX: 0.05, tiltZ: 0.04, opacity: 0.5 },
+        { r: 14.5, y: -1.8, tiltX: 0.14, tiltZ: -0.08, opacity: 0.72 },
+        { r: 15.8, y: -2.9, tiltX: -0.12, tiltZ: 0.1, opacity: 0.52 },
+        { r: 8.2, y: -5.4, tiltX: 0.05, tiltZ: 0.04, opacity: 0.58 },
     ];
     for (const rc of ringConfigs) {
         const ringMesh = new THREE.Mesh(
-            new THREE.TorusGeometry(rc.r, 0.08, 10, 96),
+            new THREE.TorusGeometry(rc.r, 0.09, 10, 96),
             new THREE.MeshBasicMaterial({
                 color: 0xfff5fa,
                 transparent: true,
@@ -1445,7 +1508,6 @@ function createDreamFloatingIsland() {
         islandGroup.add(ringMesh);
     }
 
-    // 光のリングに沿ったキラキラ粒子
     const starCount = 64;
     const starPositions = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -1464,9 +1526,9 @@ function createDreamFloatingIsland() {
         starGeo,
         new THREE.PointsMaterial({
             color: 0xffffff,
-            size: 0.55,
+            size: 0.58,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.9,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
         }),
@@ -1474,53 +1536,58 @@ function createDreamFloatingIsland() {
     islandGroup.add(islandSparklePoints);
 
     // ------------------------------------------
-    // 9. 浮島の周りを浮遊する大小のパステル惑星（衛星突起付き・2枚目風）
+    // 9. 浮島の周りを浮遊するグラデーションピンク惑星（配置＆陰影改善版）
     // ------------------------------------------
     const planetSpecs = [
         {
-            r: 4.2,
-            dist: 21.0,
-            y: 9.2,
-            ang: 0.42,
-            col: 0xf4b6cb,
+            r: 4.1,
+            dist: 24.5,
+            y: 12.2,
+            ang: -0.58,
+            topCol: 0xfad2e0,
+            botCol: 0xe388aa,
             hasMoonlet: true,
-            speed: 0.08,
+            speed: 0.06,
         },
         {
             r: 3.1,
-            dist: 19.5,
-            y: 2.2,
-            ang: 2.85,
-            col: 0xf09db9,
+            dist: 22.0,
+            y: 3.2,
+            ang: 3.45,
+            topCol: 0xf7bfd4,
+            botCol: 0xde7ea2,
             hasMoonlet: true,
-            speed: -0.09,
+            speed: -0.07,
         },
         {
             r: 1.85,
-            dist: 17.5,
-            y: 12.0,
-            ang: 2.25,
-            col: 0xf7c6d7,
+            dist: 19.5,
+            y: 13.0,
+            ang: 2.35,
+            topCol: 0xfce0ea,
+            botCol: 0xeb9ab8,
             hasMoonlet: false,
-            speed: 0.11,
+            speed: 0.09,
         },
         {
             r: 0.85,
-            dist: 16.0,
+            dist: 17.5,
             y: -4.2,
             ang: 0.65,
-            col: 0xf2a7c1,
+            topCol: 0xf9cbd9,
+            botCol: 0xe688aa,
             hasMoonlet: false,
-            speed: -0.14,
+            speed: -0.12,
         },
         {
             r: 0.72,
-            dist: 17.2,
+            dist: 18.2,
             y: -1.5,
-            ang: 3.55,
-            col: 0xf8cddc,
+            ang: 3.75,
+            topCol: 0xfce2ec,
+            botCol: 0xee9db9,
             hasMoonlet: false,
-            speed: 0.12,
+            speed: 0.1,
         },
     ];
 
@@ -1528,11 +1595,7 @@ function createDreamFloatingIsland() {
         const pGroup = new THREE.Group();
         const planetMesh = new THREE.Mesh(
             new THREE.SphereGeometry(ps.r, 32, 24),
-            new THREE.MeshStandardMaterial({
-                color: ps.col,
-                roughness: 0.52,
-                metalness: 0.04,
-            }),
+            createGradientPlanetMaterial(ps.topCol, ps.botCol),
         );
         pGroup.add(planetMesh);
 
@@ -1562,10 +1625,10 @@ function createDreamFloatingIsland() {
     }
 
     // ------------------------------------------
-    // 10. パステルストライプの気球＆木が乗った小さな浮き雲（2枚目右側）
+    // 10. パステルストライプの気球＆木が乗った小さな浮き雲
     // ------------------------------------------
     islandBalloonGroup = new THREE.Group();
-    islandBalloonGroup.position.set(10.5, 8.8, 3.2);
+    islandBalloonGroup.position.set(10.2, 9.2, 3.0);
     islandGroup.add(islandBalloonGroup);
 
     const balloonEnvelope = new THREE.Mesh(
@@ -1603,13 +1666,12 @@ function createDreamFloatingIsland() {
         }
     }
 
-    // 小さな木が乗った浮き雲島（2枚目右中段）
     islandMiniCloudIsland = new THREE.Group();
-    islandMiniCloudIsland.position.set(15.2, 1.6, 2.0);
+    islandMiniCloudIsland.position.set(14.8, 1.8, 2.2);
     islandGroup.add(islandMiniCloudIsland);
 
     const miniBaseCloud = createSimplePuffyCloudMesh(fluffyWhiteCloudMat);
-    miniBaseCloud.scale.setScalar(1.35);
+    miniBaseCloud.scale.setScalar(1.4);
     islandMiniCloudIsland.add(miniBaseCloud);
 
     const miniTrunk = new THREE.Mesh(
@@ -1631,12 +1693,12 @@ function createDreamFloatingIsland() {
     // ------------------------------------------
     const bubbleMat = createSoapBubbleMaterial();
     const bubbleSpecs = [
-        { x: -13.5, y: 7.5, z: 4.5, r: 1.05 },
-        { x: -10.2, y: 6.2, z: 6.8, r: 0.62 },
-        { x: 14.5, y: 5.2, z: 4.8, r: 0.75 },
-        { x: 9.8, y: -5.4, z: 7.2, r: 0.68 },
-        { x: -11.5, y: -3.8, z: 8.2, r: 0.55 },
-        { x: 4.2, y: 11.8, z: -5.5, r: 0.85 },
+        { x: -12.5, y: 8.2, z: 4.5, r: 1.05 },
+        { x: -9.8, y: 6.5, z: 6.8, r: 0.65 },
+        { x: 13.8, y: 5.5, z: 4.8, r: 0.78 },
+        { x: 9.8, y: -5.4, z: 7.2, r: 0.72 },
+        { x: -11.5, y: -3.8, z: 8.2, r: 0.6 },
+        { x: 4.2, y: 11.8, z: -5.5, r: 0.88 },
     ];
     for (const bs of bubbleSpecs) {
         const bMesh = new THREE.Mesh(
@@ -1656,19 +1718,33 @@ function createDreamFloatingIsland() {
     }
 
     // ------------------------------------------
-    // 12. 浮島の下に広がるふわふわ雲海
+    // 12. 浮島のすぐ下に厚くもくもくと連なる2層の雲海（ボリューム強化版）
     // ------------------------------------------
-    const seaCloudCount = 18;
-    for (let i = 0; i < seaCloudCount; i++) {
-        const ang = (i / seaCloudCount) * Math.PI * 2;
-        const rad = 11.5 + (i % 3) * 4.2;
+    const innerSeaCount = 16;
+    for (let i = 0; i < innerSeaCount; i++) {
+        const ang = (i / innerSeaCount) * Math.PI * 2;
+        const rad = 8.2 + (i % 2) * 2.4;
         const seaCloud = createSimplePuffyCloudMesh(fluffyWhiteCloudMat);
         seaCloud.position.set(
             Math.cos(ang) * rad,
-            -9.5 - (i % 2) * 1.4,
+            -7.2 - (i % 2) * 0.8,
             Math.sin(ang) * rad,
         );
-        seaCloud.scale.setScalar(1.8 + (i % 3) * 0.45);
+        seaCloud.scale.setScalar(2.6 + (i % 3) * 0.45);
+        islandGroup.add(seaCloud);
+    }
+
+    const outerSeaCount = 22;
+    for (let i = 0; i < outerSeaCount; i++) {
+        const ang = (i / outerSeaCount) * Math.PI * 2 + 0.14;
+        const rad = 14.5 + (i % 3) * 3.8;
+        const seaCloud = createSimplePuffyCloudMesh(fluffyWhiteCloudMat);
+        seaCloud.position.set(
+            Math.cos(ang) * rad,
+            -8.8 - (i % 2) * 1.2,
+            Math.sin(ang) * rad,
+        );
+        seaCloud.scale.setScalar(3.1 + (i % 3) * 0.55);
         islandGroup.add(seaCloud);
     }
 
@@ -1696,11 +1772,11 @@ function createDreamFloatingIsland() {
 function createSimplePuffyCloudMesh(material) {
     const group = new THREE.Group();
     const puffs = [
-        { x: 0, y: 0.25, z: 0, r: 1.0 },
-        { x: -0.82, y: -0.05, z: 0.1, r: 0.72 },
-        { x: 0.85, y: -0.05, z: -0.08, r: 0.72 },
-        { x: -0.35, y: -0.1, z: 0.62, r: 0.65 },
-        { x: 0.4, y: -0.08, z: -0.58, r: 0.65 },
+        { x: 0, y: 0.25, z: 0, r: 1.05 },
+        { x: -0.82, y: -0.05, z: 0.1, r: 0.78 },
+        { x: 0.85, y: -0.05, z: -0.08, r: 0.78 },
+        { x: -0.35, y: -0.1, z: 0.62, r: 0.7 },
+        { x: 0.4, y: -0.08, z: -0.58, r: 0.7 },
     ];
     for (const p of puffs) {
         const mesh = new THREE.Mesh(
@@ -2564,7 +2640,7 @@ function switchExploreTab(tabName) {
         controls.minDistance = 24;
         controls.maxDistance = 135;
         controls.target.set(0, 2.0, 0);
-        camera.position.set(24, 13, 56);
+        camera.position.set(18, 12, 58);
         clampCameraInsideDome();
     } else {
         appEl.classList.remove("is-tab-mirea");
@@ -2995,12 +3071,12 @@ function animate() {
     }
 
     if (islandBalloonGroup) {
-        islandBalloonGroup.position.y = 8.8 + Math.sin(elapsed * 1.1) * 0.65;
+        islandBalloonGroup.position.y = 9.2 + Math.sin(elapsed * 1.1) * 0.65;
         islandBalloonGroup.rotation.z = Math.sin(elapsed * 0.8) * 0.05;
     }
 
     if (islandMiniCloudIsland) {
-        islandMiniCloudIsland.position.y = 1.6 + Math.cos(elapsed * 0.9) * 0.45;
+        islandMiniCloudIsland.position.y = 1.8 + Math.cos(elapsed * 0.9) * 0.45;
     }
 
     for (let i = 0; i < islandOrbitingPlanets.length; i++) {
