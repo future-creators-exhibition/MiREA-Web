@@ -99,6 +99,24 @@ let collectedDreams = []; // 最大10件 [{ id, imageUrl, colorCss }]
 let favoriteDreamIds = new Set();
 let lightboxCurrentDreamId = null;
 
+// yumetタブ専用インタラクション＆パーティクル状態
+let yumetSparkles = null;
+const yumetSparkleData = [];
+const yumetInteraction = {
+    isPointerDown: false,
+    downTime: 0,
+    downX: 0,
+    downY: 0,
+    targetLookX: 0,
+    targetLookY: 0,
+    currentLookX: 0,
+    currentLookY: 0,
+    bounceVelocity: 0,
+    bounceOffset: 0,
+    squashTime: 0,
+    reactionBubbleTimer: 0,
+};
+
 const CHAT_SYMBOLS = ["♡", "♪", "✦", "✧", "☁"];
 
 function ensureCleanStorageAfterReset() {
@@ -251,6 +269,7 @@ async function init() {
         controls.enabled = true;
         camera.position.set(28, 12, 56);
         setupExploreUI();
+        setupYumetTouchInteraction(renderer.domElement);
         renderBoxContents();
         startAutoCollectWander();
     } else {
@@ -263,6 +282,7 @@ async function init() {
     createCelestialGridDome();
     createDreamMothershipUFO();
     createConnectionLinesObject();
+    createYumetSparkleSystem();
 
     await loadCloudModel();
 
@@ -588,6 +608,68 @@ function createCelestialGridDome() {
         ring.rotation.z = b.rz;
         gridDomeGroup.add(ring);
     }
+}
+
+// ==========================================
+//  yumetタブ専用：集めた夢に応じて増えるキラキラパーティクル
+// ==========================================
+function createYumetSparkleSystem() {
+    const maxSparkles = 36;
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+
+    // 四芒星（ダイヤ型の光）を描画
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.moveTo(32, 4);
+    ctx.quadraticCurveTo(32, 32, 60, 32);
+    ctx.quadraticCurveTo(32, 32, 32, 60);
+    ctx.quadraticCurveTo(32, 32, 4, 32);
+    ctx.quadraticCurveTo(32, 32, 32, 4);
+    ctx.fill();
+
+    const texture = new THREE.CanvasTexture(canvas);
+    const positions = new Float32Array(maxSparkles * 3);
+
+    for (let i = 0; i < maxSparkles; i++) {
+        const angle = (i / maxSparkles) * Math.PI * 2 + Math.random() * 0.5;
+        const radius = 3.2 + Math.random() * 4.5;
+        const yOffset = (Math.random() - 0.45) * 5.2;
+
+        yumetSparkleData.push({
+            angle,
+            radius,
+            yOffset,
+            speed:
+                (Math.random() > 0.5 ? 1 : -1) * (0.25 + Math.random() * 0.35),
+            bobSpeed: 1.2 + Math.random() * 1.4,
+            phase: Math.random() * Math.PI * 2,
+        });
+
+        positions[i * 3] = Math.cos(angle) * radius;
+        positions[i * 3 + 1] = yOffset;
+        positions[i * 3 + 2] = Math.sin(angle) * radius;
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setDrawRange(0, 0);
+
+    const material = new THREE.PointsMaterial({
+        map: texture,
+        color: 0xfff8ff,
+        size: 0.95,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+    });
+
+    yumetSparkles = new THREE.Points(geometry, material);
+    yumetSparkles.visible = false;
+    scene.add(yumetSparkles);
 }
 
 // ==========================================
@@ -1253,11 +1335,11 @@ function createColoredCloudInstance(
         transparent: false,
     });
 
-    let hasEyeInModel = false;
+    const eyeMeshes = [];
     outerCloudModel.traverse((child) => {
         if (child.isMesh) {
             if (isEyeMesh(child, cloudBox)) {
-                hasEyeInModel = true;
+                eyeMeshes.push(child);
                 child.material = pureWhiteEyeMat;
                 child.renderOrder = 4;
             } else {
@@ -1268,7 +1350,7 @@ function createColoredCloudInstance(
     });
     wrapper.add(outerCloudModel);
 
-    if (!hasEyeInModel) {
+    if (eyeMeshes.length === 0) {
         const eyeGroup = new THREE.Group();
         const eyeGeo = new THREE.CapsuleGeometry(0.12, 0.46, 6, 12);
         const leftEye = new THREE.Mesh(eyeGeo, pureWhiteEyeMat);
@@ -1283,6 +1365,7 @@ function createColoredCloudInstance(
 
         eyeGroup.add(leftEye, rightEye);
         wrapper.add(eyeGroup);
+        eyeMeshes.push(leftEye, rightEye);
     }
 
     let myRing = null;
@@ -1312,7 +1395,7 @@ function createColoredCloudInstance(
     bubbleSprite.visible = false;
     wrapper.add(bubbleSprite);
 
-    return { wrapper, bubbleSprite, myRing };
+    return { wrapper, bubbleSprite, myRing, eyeMeshes };
 }
 
 function createSoftGlowSprite(threeColor) {
@@ -1378,6 +1461,39 @@ function createChatBubbleSprite(symbol) {
     );
 }
 
+function updateChatBubbleSymbol(bubbleSprite, symbol) {
+    if (!bubbleSprite || !bubbleSprite.material || !bubbleSprite.material.map)
+        return;
+    const canvas = bubbleSprite.material.map.image;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, 80, 80);
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+    ctx.beginPath();
+    ctx.arc(40, 36, 25, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(235, 130, 175, 0.85)";
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+    ctx.beginPath();
+    ctx.moveTo(35, 60);
+    ctx.lineTo(40, 68);
+    ctx.lineTo(45, 60);
+    ctx.fill();
+
+    ctx.fillStyle = "#d96b98";
+    ctx.font = "bold 28px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(symbol, 40, 37);
+
+    bubbleSprite.material.map.needsUpdate = true;
+}
+
 function initDreamClusters() {
     dreamClusters = [];
     const clusterCount = 14;
@@ -1420,11 +1536,8 @@ function spawnInitialClouds() {
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
         const posY = cluster.y + (Math.random() - 0.5) * 4.5;
 
-        const { wrapper, bubbleSprite, myRing } = createColoredCloudInstance(
-            pal[0],
-            false,
-            pal,
-        );
+        const { wrapper, bubbleSprite, myRing, eyeMeshes } =
+            createColoredCloudInstance(pal[0], false, pal);
         wrapper.position.set(posX, posY, posZ);
         wrapper.visible = activeTab === "mirea";
         scene.add(wrapper);
@@ -1433,6 +1546,7 @@ function spawnInitialClouds() {
             mesh: wrapper,
             bubbleSprite,
             myRing,
+            eyeMeshes,
             dreamMeta: null,
             isMine: false,
             state: "FLOATING",
@@ -1443,6 +1557,7 @@ function spawnInitialClouds() {
             vz: (Math.random() - 0.5) * 0.03,
             wanderAngle: Math.random() * Math.PI * 2,
             bobOffset: Math.random() * Math.PI * 2,
+            blinkOffset: Math.random() * 4.0,
             baseY: posY,
             chatTimer: 0,
             chatPartner: null,
@@ -1461,11 +1576,12 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
     const posZ = cluster.z + Math.sin(localAngle) * localDist;
     const posY = cluster.y + (Math.random() - 0.5) * 3.0;
 
-    const { wrapper, bubbleSprite, myRing } = createColoredCloudInstance(
-        dreamMeta.colorHex,
-        isMine,
-        dreamMeta.paletteHex,
-    );
+    const { wrapper, bubbleSprite, myRing, eyeMeshes } =
+        createColoredCloudInstance(
+            dreamMeta.colorHex,
+            isMine,
+            dreamMeta.paletteHex,
+        );
     wrapper.position.set(posX, posY, posZ);
     wrapper.visible = isMine || activeTab === "mirea";
     scene.add(wrapper);
@@ -1474,6 +1590,7 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
         mesh: wrapper,
         bubbleSprite,
         myRing,
+        eyeMeshes,
         dreamMeta,
         isMine,
         state: "FLOATING",
@@ -1484,6 +1601,7 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
         vz: 0,
         wanderAngle: Math.random() * Math.PI * 2,
         bobOffset: Math.random() * Math.PI * 2,
+        blinkOffset: Math.random() * 4.0,
         baseY: posY,
         chatTimer: 0,
         chatPartner: null,
@@ -1505,11 +1623,8 @@ function spawnCloudFromUfoBottom(
     const palette = dreamMeta
         ? dreamMeta.paletteHex
         : buildFallbackPalette(tintHexColor);
-    const { wrapper, bubbleSprite, myRing } = createColoredCloudInstance(
-        tintHexColor,
-        isMine,
-        palette,
-    );
+    const { wrapper, bubbleSprite, myRing, eyeMeshes } =
+        createColoredCloudInstance(tintHexColor, isMine, palette);
 
     const ufoBaseY = ufoGroup ? ufoGroup.position.y : 0;
     wrapper.position.set(0, ufoBaseY - 5.2, 0);
@@ -1534,6 +1649,7 @@ function spawnCloudFromUfoBottom(
         mesh: wrapper,
         bubbleSprite,
         myRing,
+        eyeMeshes,
         dreamMeta,
         isMine,
         state: "UFO_BEAM_DROP",
@@ -1548,6 +1664,7 @@ function spawnCloudFromUfoBottom(
         vz: 0,
         wanderAngle: spreadAngle,
         bobOffset: Math.random() * Math.PI * 2,
+        blinkOffset: Math.random() * 4.0,
         baseY: targetHeight,
         chatTimer: 0,
         chatPartner: null,
@@ -1557,6 +1674,74 @@ function spawnCloudFromUfoBottom(
     if (isMine) {
         myCloudAvatar = avatarObj;
     }
+}
+
+// ==========================================
+//  yumetタブ専用タッチ操作（タップで弾む＆吹き出し / なでると視線追従）
+// ==========================================
+function setupYumetTouchInteraction(domElement) {
+    if (!domElement) return;
+
+    domElement.addEventListener("pointerdown", (e) => {
+        if (!isExploreMode || activeTab !== "yumet") return;
+        yumetInteraction.isPointerDown = true;
+        yumetInteraction.downTime = performance.now();
+        yumetInteraction.downX = e.clientX;
+        yumetInteraction.downY = e.clientY;
+
+        const nx = (e.clientX / window.innerWidth) * 2 - 1;
+        const ny = -((e.clientY / window.innerHeight) * 2 - 1);
+        yumetInteraction.targetLookX = nx;
+        yumetInteraction.targetLookY = ny;
+    });
+
+    domElement.addEventListener("pointermove", (e) => {
+        if (!isExploreMode || activeTab !== "yumet") return;
+        if (!yumetInteraction.isPointerDown) return;
+
+        const nx = (e.clientX / window.innerWidth) * 2 - 1;
+        const ny = -((e.clientY / window.innerHeight) * 2 - 1);
+        yumetInteraction.targetLookX = nx;
+        yumetInteraction.targetLookY = ny;
+    });
+
+    const handlePointerRelease = (e) => {
+        if (!yumetInteraction.isPointerDown) return;
+        yumetInteraction.isPointerDown = false;
+
+        if (isExploreMode && activeTab === "yumet" && myCloudAvatar) {
+            const elapsedTap = performance.now() - yumetInteraction.downTime;
+            const moveDist = Math.hypot(
+                e.clientX - yumetInteraction.downX,
+                e.clientY - yumetInteraction.downY,
+            );
+
+            // 短いタップなら「ぷるん」と弾んで吹き出しを出す
+            if (elapsedTap < 320 && moveDist < 24) {
+                yumetInteraction.bounceVelocity = 0.24;
+                yumetInteraction.squashTime = 0.48;
+                yumetInteraction.reactionBubbleTimer = 2.0;
+
+                const happySymbols = ["♡", "♪", "✦", "✧"];
+                const pickedSymbol =
+                    happySymbols[
+                        Math.floor(Math.random() * happySymbols.length)
+                    ];
+                updateChatBubbleSymbol(
+                    myCloudAvatar.bubbleSprite,
+                    pickedSymbol,
+                );
+                myCloudAvatar.bubbleSprite.visible = true;
+            }
+        }
+
+        // 指を離したら正面へゆっくり視線を戻す
+        yumetInteraction.targetLookX = 0;
+        yumetInteraction.targetLookY = 0;
+    };
+
+    domElement.addEventListener("pointerup", handlePointerRelease);
+    domElement.addEventListener("pointercancel", handlePointerRelease);
 }
 
 // ==========================================
@@ -1599,17 +1784,18 @@ function applyYumetFocusVisibility(isYumetTab) {
     if (connectionLinesMesh) {
         connectionLinesMesh.visible = !isYumetTab;
     }
+    if (yumetSparkles) {
+        yumetSparkles.visible = isYumetTab;
+    }
 
     for (let i = 0; i < cloudAvatars.length; i++) {
         const a = cloudAvatars[i];
         if (a.isMine) {
             a.mesh.visible = true;
-            if (isYumetTab) {
-                a.chatTimer = 0;
-                a.chatPartner = null;
-                a.bubbleSprite.visible = false;
-                a.bubbleSprite.scale.set(0.01, 0.01, 1);
-            }
+            a.chatTimer = 0;
+            a.chatPartner = null;
+            a.bubbleSprite.visible = false;
+            a.bubbleSprite.scale.set(0.01, 0.01, 1);
             if (a.myRing) {
                 a.myRing.visible = !isYumetTab;
             }
@@ -1641,7 +1827,16 @@ function switchExploreTab(tabName) {
         closeBoxSheet();
         closeDreamLightbox();
 
+        yumetInteraction.reactionBubbleTimer = 0;
+        yumetInteraction.bounceOffset = 0;
+        yumetInteraction.bounceVelocity = 0;
+        yumetInteraction.squashTime = 0;
+
         applyYumetFocusVisibility(false);
+
+        if (myCloudAvatar) {
+            myCloudAvatar.mesh.scale.setScalar(1.0);
+        }
 
         controls.enabled = true;
         controls.touches = {
@@ -1866,6 +2061,133 @@ function renderBoxContents() {
     }
 }
 
+function updateEyeBlink(avatar, elapsed) {
+    if (!avatar || !avatar.eyeMeshes || avatar.eyeMeshes.length === 0) return;
+    const blinkCycle = (elapsed + (avatar.blinkOffset || 0)) % 3.6;
+    const scaleY =
+        blinkCycle > 3.38 && blinkCycle < 3.55
+            ? Math.max(
+                  0.1,
+                  Math.abs(Math.cos(((blinkCycle - 3.38) / 0.17) * Math.PI)),
+              )
+            : 1.0;
+
+    for (let i = 0; i < avatar.eyeMeshes.length; i++) {
+        avatar.eyeMeshes[i].scale.y = scaleY;
+    }
+}
+
+function updateYumetSoloView(delta, elapsed) {
+    if (!myCloudAvatar) return;
+
+    const p = myCloudAvatar.mesh.position;
+
+    // タップ時の弾み物理演算
+    if (
+        yumetInteraction.bounceOffset > 0 ||
+        yumetInteraction.bounceVelocity !== 0
+    ) {
+        yumetInteraction.bounceOffset += yumetInteraction.bounceVelocity;
+        yumetInteraction.bounceVelocity -= 0.015;
+        if (yumetInteraction.bounceOffset <= 0) {
+            yumetInteraction.bounceOffset = 0;
+            yumetInteraction.bounceVelocity = 0;
+        }
+    }
+
+    // ぷるんとした伸縮アニメーション
+    if (yumetInteraction.squashTime > 0) {
+        yumetInteraction.squashTime = Math.max(
+            0,
+            yumetInteraction.squashTime - delta,
+        );
+        const phase = (0.48 - yumetInteraction.squashTime) * 18;
+        const decay = yumetInteraction.squashTime / 0.48;
+        const stretchY = 1 + Math.sin(phase) * 0.16 * decay;
+        const stretchXZ = 1 - Math.sin(phase) * 0.09 * decay;
+        myCloudAvatar.mesh.scale.set(stretchXZ, stretchY, stretchXZ);
+    } else {
+        myCloudAvatar.mesh.scale.setScalar(1.0);
+    }
+
+    // 指でなでる方向への滑らかな視線・傾き追従
+    yumetInteraction.currentLookX = THREE.MathUtils.lerp(
+        yumetInteraction.currentLookX,
+        yumetInteraction.targetLookX,
+        0.1,
+    );
+    yumetInteraction.currentLookY = THREE.MathUtils.lerp(
+        yumetInteraction.currentLookY,
+        yumetInteraction.targetLookY,
+        0.1,
+    );
+
+    const idleBob = Math.sin(elapsed * 2.0) * 0.28;
+    p.y = myCloudAvatar.baseY + idleBob + yumetInteraction.bounceOffset;
+
+    myCloudAvatar.mesh.rotation.y =
+        CLOUD_FRONT_YAW +
+        Math.sin(elapsed * 1.1) * 0.06 +
+        yumetInteraction.currentLookX * 0.48;
+    myCloudAvatar.mesh.rotation.z =
+        Math.sin(elapsed * 1.4) * 0.03 -
+        yumetInteraction.currentLookX * 0.12 -
+        yumetInteraction.currentLookY * 0.22;
+
+    // 瞬き更新
+    updateEyeBlink(myCloudAvatar, elapsed);
+
+    // タップ時の吹き出しアニメーション
+    if (yumetInteraction.reactionBubbleTimer > 0) {
+        yumetInteraction.reactionBubbleTimer -= delta;
+        myCloudAvatar.bubbleSprite.visible = true;
+        const bScale = THREE.MathUtils.lerp(
+            myCloudAvatar.bubbleSprite.scale.x,
+            2.1,
+            0.18,
+        );
+        myCloudAvatar.bubbleSprite.scale.set(bScale, bScale, 1);
+    } else if (myCloudAvatar.bubbleSprite.visible) {
+        const bScale = THREE.MathUtils.lerp(
+            myCloudAvatar.bubbleSprite.scale.x,
+            0.01,
+            0.2,
+        );
+        myCloudAvatar.bubbleSprite.scale.set(bScale, bScale, 1);
+        if (bScale < 0.05) {
+            myCloudAvatar.bubbleSprite.visible = false;
+        }
+    }
+
+    // 集めた夢の数（0〜10個）に応じてキラキラパーティクルを更新
+    if (yumetSparkles) {
+        const activeCount = Math.min(
+            yumetSparkleData.length,
+            4 + collectedDreams.length * 3,
+        );
+        yumetSparkles.geometry.setDrawRange(0, activeCount);
+        yumetSparkles.position.set(p.x, p.y, p.z);
+
+        const posArr = yumetSparkles.geometry.attributes.position.array;
+        for (let i = 0; i < activeCount; i++) {
+            const s = yumetSparkleData[i];
+            s.angle += s.speed * delta;
+            posArr[i * 3] = Math.cos(s.angle) * s.radius;
+            posArr[i * 3 + 1] =
+                s.yOffset + Math.sin(elapsed * s.bobSpeed + s.phase) * 0.45;
+            posArr[i * 3 + 2] = Math.sin(s.angle) * s.radius;
+        }
+        yumetSparkles.geometry.attributes.position.needsUpdate = true;
+    }
+
+    camera.position.set(
+        p.x + yumetInteraction.currentLookX * 0.65,
+        p.y + YUMET_CAM_OFFSET_Y - yumetInteraction.currentLookY * 0.45,
+        p.z + YUMET_CAM_OFFSET_Z,
+    );
+    camera.lookAt(p.x, p.y, p.z);
+}
+
 function animate() {
     const delta = clock.getDelta();
     const elapsed = clock.getElapsedTime();
@@ -1936,18 +2258,7 @@ function animate() {
 
     if (isExploreMode) {
         if (activeTab === "yumet" && myCloudAvatar) {
-            const p = myCloudAvatar.mesh.position;
-            p.y = myCloudAvatar.baseY + Math.sin(elapsed * 2.0) * 0.28;
-            myCloudAvatar.mesh.rotation.y =
-                CLOUD_FRONT_YAW + Math.sin(elapsed * 1.1) * 0.06;
-            myCloudAvatar.mesh.rotation.z = Math.sin(elapsed * 1.4) * 0.03;
-
-            camera.position.set(
-                p.x,
-                p.y + YUMET_CAM_OFFSET_Y,
-                p.z + YUMET_CAM_OFFSET_Z,
-            );
-            camera.lookAt(p.x, p.y, p.z);
+            updateYumetSoloView(delta, elapsed);
         } else {
             controls.update();
             clampCameraInsideDome();
@@ -1977,6 +2288,8 @@ function updateCloudAvatars(delta, elapsed) {
         if (isYumetFocus && a.isMine) {
             continue;
         }
+
+        updateEyeBlink(a, elapsed);
 
         if (a.state === "UFO_BEAM_DROP") {
             a.emergeProgress += delta * 0.42;
