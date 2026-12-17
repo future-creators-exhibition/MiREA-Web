@@ -376,11 +376,7 @@ function buildFallbackPalette(baseHex) {
     return [c1.getHex(), c2.getHex(), c3.getHex()];
 }
 
-// ==========================================
-//  温かみのあるクレイ（陶器・粘土）風の3点ライティング
-// ==========================================
 function setupLights() {
-    // 影側を青紫ではなく、温かいミルクティーベージュに
     const hemiLight = new THREE.HemisphereLight(0xfffaf2, 0xd8bcb0, 1.3);
     hemiLight.position.set(0, 90, 0);
     scene.add(hemiLight);
@@ -389,15 +385,11 @@ function setupLights() {
     dirLight.position.set(32, 58, 42);
     scene.add(dirLight);
 
-    // リムライトも蛍光ピンクを避けて淡いアプリコットクリームに
     const rimLight = new THREE.DirectionalLight(0xfbe0ce, 0.85);
     rimLight.position.set(-42, 18, -32);
     scene.add(rimLight);
 }
 
-// ==========================================
-//  背景の白ベース天球 ＋ 点在するピンク・紫などの夢色モヤ
-// ==========================================
 function createAnimatedDreamSky() {
     skyUniforms = {
         uTime: { value: 0 },
@@ -885,7 +877,6 @@ function createSoapBubbleMaterial() {
     });
 }
 
-// 惑星用：元画像の「ミルキーアプリコット × くすみローズベージュ」グラデーション
 function createGradientPlanetMaterial(topHex, bottomHex) {
     return new THREE.ShaderMaterial({
         uniforms: {
@@ -925,76 +916,7 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
     });
 }
 
-// ==========================================
-//  浮島（island.glb）用：元画像の温かみあるクリーム＆ピーチピンク陶器風シェーダー
-// ==========================================
-function createIslandAutoGradientMaterial(minY, maxY) {
-    return new THREE.ShaderMaterial({
-        uniforms: {
-            uMinY: { value: minY },
-            uMaxY: { value: maxY },
-            // 上部：温かみのあるミルキークリーム
-            uTopColor: { value: new THREE.Color(0xfff5e8) },
-            // 中間：くすんだ優しいピーチピンク
-            uMidColor: { value: new THREE.Color(0xf2cfc4) },
-            // 下部・影：落ち着いたローズベージュ
-            uBottomColor: { value: new THREE.Color(0xdcb0a8) },
-            uLightDir: {
-                value: new THREE.Vector3(0.45, 0.78, 0.52).normalize(),
-            },
-        },
-        vertexShader: `
-      varying vec3 vWorldNormal;
-      varying vec3 vLocalPos;
-      varying vec3 vViewDir;
-
-      void main() {
-        vLocalPos = position;
-        vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        vWorldNormal = normalize(mat3(modelMatrix) * normal);
-        vViewDir = normalize(cameraPosition - worldPos.xyz);
-        gl_Position = projectionMatrix * viewMatrix * worldPos;
-      }
-    `,
-        fragmentShader: `
-      uniform float uMinY;
-      uniform float uMaxY;
-      uniform vec3 uTopColor;
-      uniform vec3 uMidColor;
-      uniform vec3 uBottomColor;
-      uniform vec3 uLightDir;
-
-      varying vec3 vWorldNormal;
-      varying vec3 vLocalPos;
-      varying vec3 vViewDir;
-
-      void main() {
-        vec3 n = normalize(vWorldNormal);
-        vec3 v = normalize(vViewDir);
-
-        float h = clamp((vLocalPos.y - uMinY) / max(0.001, (uMaxY - uMinY)), 0.0, 1.0);
-
-        vec3 col = mix(uBottomColor, uMidColor, smoothstep(0.0, 0.52, h));
-        col = mix(col, uTopColor, smoothstep(0.45, 0.96, h));
-
-        // 上向きの面をほんのりクリーム色に
-        float upFace = smoothstep(0.2, 0.88, n.y);
-        col = mix(col, uTopColor, upFace * 0.48);
-
-        // クレイ・素焼き陶器っぽい柔らかい陰影
-        float diff = dot(n, uLightDir) * 0.5 + 0.5;
-        float shade = mix(0.82, 1.08, pow(diff, 1.12));
-
-        // 優しいクリーム色のリムライト
-        float fresnel = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.5);
-        vec3 rim = vec3(1.0, 0.96, 0.91) * fresnel * 0.22;
-
-        gl_FragColor = vec4(col * shade + rim, 1.0);
-      }
-    `,
-    });
-}
-
+// Tripoの元の色・テクスチャ・質感をそのまま活かして読み込む
 function loadIslandModel() {
     return new Promise((resolve) => {
         const loader = new GLTFLoader();
@@ -1016,14 +938,9 @@ function loadIslandModel() {
                     -center.z * scale,
                 );
 
-                const autoGradMat = createIslandAutoGradientMaterial(
-                    box.min.y,
-                    box.max.y,
-                );
-
                 model.traverse((child) => {
                     if (child.isMesh) {
-                        child.material = autoGradMat;
+                        // Tripoの元マテリアル（テクスチャ＆色）をそのまま使う
                         child.castShadow = false;
                         child.receiveShadow = false;
                     }
@@ -1059,7 +976,6 @@ function createDreamFloatingIsland() {
     islandOrbitingPlanets = [];
     islandBubbles = [];
 
-    // 全体の色味を「青ピンク」→「ミルキークリーム＆ピーチベージュ」に統一
     const milkyWallMat = new THREE.MeshStandardMaterial({
         color: 0xfff7ee,
         roughness: 0.62,
@@ -1091,7 +1007,6 @@ function createDreamFloatingIsland() {
         metalness: 0.01,
     });
 
-    // 光のリング＆キラキラ粒子
     const ringConfigs = [
         { r: 14.5, y: -1.8, tiltX: 0.14, tiltZ: -0.08, opacity: 0.68 },
         { r: 15.8, y: -2.9, tiltX: -0.12, tiltZ: 0.1, opacity: 0.48 },
@@ -1139,7 +1054,6 @@ function createDreamFloatingIsland() {
     );
     islandGroup.add(islandSparklePoints);
 
-    // 浮島の周りの惑星（くすみピーチ＆クリームベージュに統一）
     const planetSpecs = [
         {
             r: 4.1,
@@ -1226,7 +1140,6 @@ function createDreamFloatingIsland() {
         });
     }
 
-    // ストライプの気球＆木が乗った小さな浮き雲
     islandBalloonGroup = new THREE.Group();
     islandBalloonGroup.position.set(10.2, 9.2, 3.0);
     islandGroup.add(islandBalloonGroup);
@@ -1288,7 +1201,6 @@ function createDreamFloatingIsland() {
     miniCanopy.position.set(0.25, 2.05, 0);
     islandMiniCloudIsland.add(miniCanopy);
 
-    // シャボン玉
     const bubbleMat = createSoapBubbleMaterial();
     const bubbleSpecs = [
         { x: -12.5, y: 8.2, z: 4.5, r: 1.05 },
@@ -1315,7 +1227,6 @@ function createDreamFloatingIsland() {
         });
     }
 
-    // 浮島のすぐ下の2層の雲海
     const innerSeaCount = 16;
     for (let i = 0; i < innerSeaCount; i++) {
         const ang = (i / innerSeaCount) * Math.PI * 2;
@@ -1344,7 +1255,6 @@ function createDreamFloatingIsland() {
         islandGroup.add(seaCloud);
     }
 
-    // 新しい夢が生まれたときの光の柱＆ライト
     const beamGeo = new THREE.CylinderGeometry(3.8, 1.8, 18, 32, 1, true);
     const beamMat = new THREE.MeshBasicMaterial({
         color: 0xfff5ec,
