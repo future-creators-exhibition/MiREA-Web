@@ -772,4 +772,3 @@ async function readSerialLoop() {
         }
     }
 }
-k;
