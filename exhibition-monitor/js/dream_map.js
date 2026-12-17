@@ -40,28 +40,21 @@ const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
 
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
-const ISLAND_MODEL_PATH = "assets/models/island.glb"; // Tripoで作成した浮島モデル
-const ISLAND_TARGET_SIZE = 26.0; // 浮島の表示サイズ目安
+const ISLAND_MODEL_PATH = "assets/models/island.glb";
+const ISLAND_TARGET_SIZE = 26.0;
 
 const CLOUD_BASE_SIZE = 5.0;
 const WORLD_MAX_RADIUS = 165;
 const MAX_COLLECTED_DREAMS = 10;
 
-// グリッドドームの半径と、カメラが絶対に出られない安全半径（めり込み防止）
 const INNER_GRID_RADIUS = 215;
 const CAMERA_SAFE_MAX_RADIUS = 182;
 const TARGET_SAFE_MAX_RADIUS = 115;
 
-// 収集スピード設定：3分に1枚（180,000ミリ秒）
 const COLLECT_INTERVAL_MS = 3 * 60 * 1000;
-
-// リセット基準日時：この時刻より前にアップされた古い低画質テストデータをすべて無視する
 const WORLD_RESET_TIMESTAMP = new Date("2026-12-14T12:49:00+09:00").getTime();
-
-// cloud.glb の正面（目がある方向）をZ+側（カメラ正面）に向けるための90度補正角
 const CLOUD_FRONT_YAW = -Math.PI / 2;
 
-// yumetタブ時のカメラオフセット（少し離してわずかに俯瞰で見下ろす角度）
 const YUMET_CAM_OFFSET_Y = 3.8;
 const YUMET_CAM_OFFSET_Z = 16.8;
 
@@ -74,7 +67,6 @@ let scene, camera, renderer, controls;
 let skyUniforms;
 let gridDomeGroup, innerGridLines, outerGridLines;
 
-// 夢の浮島（Dream Floating Island）関連
 let islandGroup,
     islandOrbitGroup,
     islandBeamMesh,
@@ -102,13 +94,11 @@ let isInitialSnapshotLoaded = false;
 let bannerTimeoutId = null;
 let lastCollectedTime = 0;
 
-// スマホUI・カメラモード状態
-let activeTab = "mirea"; // "mirea" | "yumet"
-let collectedDreams = []; // 最大10件 [{ id, imageUrl, colorCss }]
+let activeTab = "mirea";
+let collectedDreams = [];
 let favoriteDreamIds = new Set();
 let lightboxCurrentDreamId = null;
 
-// yumetタブ専用インタラクション＆空間演出状態
 let yumetSparkles = null;
 let yumetDistantCloudsGroup = null;
 let yumetDistantCloudItems = [];
@@ -217,7 +207,6 @@ function getDocTimestampMs(createdAt) {
     return Date.now();
 }
 
-// カメラと注視点が絶対にグリッドドームの外側へ出ないように制限する
 function clampCameraInsideDome() {
     if (!camera || !controls) return;
     if (activeTab === "yumet") return;
@@ -238,7 +227,7 @@ async function init() {
     const container = document.getElementById("canvas-container");
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xfff6fa, 0.0012);
+    scene.fog = new THREE.FogExp2(0xfff6f2, 0.0012);
 
     camera = new THREE.PerspectiveCamera(
         50,
@@ -255,7 +244,7 @@ async function init() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.04;
+    renderer.toneMappingExposure = 1.02;
     renderer.domElement.style.touchAction = "none";
     container.appendChild(renderer.domElement);
 
@@ -388,18 +377,20 @@ function buildFallbackPalette(baseHex) {
 }
 
 // ==========================================
-//  クレイ（粘土・陶器）風の立体陰影を出す3点ライティング
+//  温かみのあるクレイ（陶器・粘土）風の3点ライティング
 // ==========================================
 function setupLights() {
-    const hemiLight = new THREE.HemisphereLight(0xfff9f3, 0xd8a8c2, 1.35);
+    // 影側を青紫ではなく、温かいミルクティーベージュに
+    const hemiLight = new THREE.HemisphereLight(0xfffaf2, 0xd8bcb0, 1.3);
     hemiLight.position.set(0, 90, 0);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff2e3, 1.55);
+    const dirLight = new THREE.DirectionalLight(0xfff1de, 1.45);
     dirLight.position.set(32, 58, 42);
     scene.add(dirLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffbfd8, 0.95);
+    // リムライトも蛍光ピンクを避けて淡いアプリコットクリームに
+    const rimLight = new THREE.DirectionalLight(0xfbe0ce, 0.85);
     rimLight.position.set(-42, 18, -32);
     scene.add(rimLight);
 }
@@ -411,10 +402,10 @@ function createAnimatedDreamSky() {
     skyUniforms = {
         uTime: { value: 0 },
         uBaseWhite: { value: new THREE.Color(0xfffdfe) },
-        uMistPink: { value: new THREE.Color(0xffb5d8) },
-        uMistPurple: { value: new THREE.Color(0xcab8ff) },
-        uMistAqua: { value: new THREE.Color(0xbce8ff) },
-        uMistPeach: { value: new THREE.Color(0xffe0c2) },
+        uMistPink: { value: new THREE.Color(0xffd0d8) },
+        uMistPurple: { value: new THREE.Color(0xdccfff) },
+        uMistAqua: { value: new THREE.Color(0xcceeff) },
+        uMistPeach: { value: new THREE.Color(0xffe4cc) },
     };
 
     const skyGeo = new THREE.SphereGeometry(380, 36, 36);
@@ -458,21 +449,21 @@ function createAnimatedDreamSky() {
         float pink2 = mistPocket(p, normalize(vec3(-0.65, -0.25, 0.68)), 0.68);
         float pink3 = mistPocket(p, normalize(vec3(0.15, 0.85, -0.45)), 0.65);
         float pink4 = mistPocket(p, normalize(vec3(-0.35, -0.78, -0.52)), 0.70);
-        float pinkMask = clamp(pink1 + pink2 + pink3 + pink4, 0.0, 1.0) * 0.62;
+        float pinkMask = clamp(pink1 + pink2 + pink3 + pink4, 0.0, 1.0) * 0.56;
 
         float purple1 = mistPocket(p, normalize(vec3(-0.78, 0.42, -0.35)), 0.74);
         float purple2 = mistPocket(p, normalize(vec3(0.58, -0.48, -0.62)), 0.70);
         float purple3 = mistPocket(p, normalize(vec3(-0.12, 0.25, 0.94)), 0.64);
         float purple4 = mistPocket(p, normalize(vec3(0.45, -0.82, 0.28)), 0.66);
-        float purpleMask = clamp(purple1 + purple2 + purple3 + purple4, 0.0, 1.0) * 0.58;
+        float purpleMask = clamp(purple1 + purple2 + purple3 + purple4, 0.0, 1.0) * 0.50;
 
         float aqua1 = mistPocket(p, normalize(vec3(0.25, 0.55, -0.78)), 0.62);
         float aqua2 = mistPocket(p, normalize(vec3(-0.85, -0.15, -0.45)), 0.60);
-        float aquaMask = clamp(aqua1 + aqua2, 0.0, 1.0) * 0.42;
+        float aquaMask = clamp(aqua1 + aqua2, 0.0, 1.0) * 0.38;
 
         float peach1 = mistPocket(p, normalize(vec3(0.88, -0.18, -0.12)), 0.58);
         float peach2 = mistPocket(p, normalize(vec3(-0.35, 0.78, 0.48)), 0.58);
-        float peachMask = clamp(peach1 + peach2, 0.0, 1.0) * 0.40;
+        float peachMask = clamp(peach1 + peach2, 0.0, 1.0) * 0.44;
 
         vec3 col = uBaseWhite;
         col = mix(col, uMistPink, pinkMask);
@@ -488,9 +479,6 @@ function createAnimatedDreamSky() {
     scene.add(new THREE.Mesh(skyGeo, skyMat));
 }
 
-// ==========================================
-//  天球の極細黒グリッド ＋ ランダム交点黒ドット
-// ==========================================
 function createLatitudeLongitudeGrid(radius, latSegments, lonSegments) {
     const linePositions = [];
     const intersections = [];
@@ -636,9 +624,6 @@ function createCelestialGridDome() {
     }
 }
 
-// ==========================================
-//  yumetタブ専用：集めた夢に応じて増える控えめなキラキラ星（最大12個）
-// ==========================================
 function createYumetSparkleSystem() {
     const maxSparkles = 12;
     const canvas = document.createElement("canvas");
@@ -697,9 +682,6 @@ function createYumetSparkleSystem() {
     scene.add(yumetSparkles);
 }
 
-// ==========================================
-//  yumetタブ専用：オーラリング＆ときどき横切る流れ星
-// ==========================================
 function createYumetAtmosphereEffects() {
     const haloGeo = new THREE.RingGeometry(3.8, 3.92, 64);
     const haloMat = new THREE.MeshBasicMaterial({
@@ -739,9 +721,6 @@ function createYumetAtmosphereEffects() {
     scene.add(shootingStarGroup);
 }
 
-// ==========================================
-//  yumetタブ専用：遠くの背景に浮かぶ他のミレアの雲たち
-// ==========================================
 function createYumetDistantClouds() {
     yumetDistantCloudsGroup = new THREE.Group();
     yumetDistantCloudsGroup.visible = false;
@@ -802,9 +781,6 @@ function createYumetDistantClouds() {
     }
 }
 
-// ==========================================
-//  頭上「YOU」バッジ生成スプライト（mireaタブで自分の位置がわかる用）
-// ==========================================
 function createYouBadgeSprite() {
     const canvas = document.createElement("canvas");
     canvas.width = 256;
@@ -862,9 +838,6 @@ function createYouBadgeSprite() {
     return sprite;
 }
 
-// ==========================================
-//  シャボン玉用虹色フレネルシェーダー（浮島の周りのバブル用）
-// ==========================================
 function createSoapBubbleMaterial() {
     return new THREE.ShaderMaterial({
         transparent: true,
@@ -892,29 +865,27 @@ function createSoapBubbleMaterial() {
         float fresnel = pow(1.0 - ndotv, 1.7);
 
         float phase = n.x * 2.5 + n.y * 2.2 - n.z * 1.9;
-        vec3 pink = vec3(1.0, 0.72, 0.87);
-        vec3 aqua = vec3(0.68, 0.93, 1.0);
-        vec3 gold = vec3(1.0, 0.92, 0.70);
+        vec3 peach = vec3(1.0, 0.84, 0.78);
+        vec3 cream = vec3(1.0, 0.96, 0.88);
+        vec3 aqua = vec3(0.80, 0.94, 1.0);
 
-        vec3 irid = mix(pink, aqua, sin(phase) * 0.5 + 0.5);
-        irid = mix(irid, gold, cos(phase * 1.4) * 0.5 + 0.5);
+        vec3 irid = mix(peach, cream, sin(phase) * 0.5 + 0.5);
+        irid = mix(irid, aqua, cos(phase * 1.4) * 0.5 + 0.5);
 
         vec3 lightDir = normalize(vec3(0.4, 0.85, 0.6));
         vec3 halfVec = normalize(lightDir + v);
         float spec = pow(max(dot(n, halfVec), 0.0), 42.0);
 
-        vec3 col = mix(irid, vec3(1.0), fresnel * 0.68) + vec3(1.0) * spec * 0.95;
-        float alpha = mix(0.18, 0.82, fresnel) + spec * 0.45;
+        vec3 col = mix(irid, vec3(1.0), fresnel * 0.72) + vec3(1.0) * spec * 0.9;
+        float alpha = mix(0.16, 0.75, fresnel) + spec * 0.4;
 
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.9));
       }
     `,
     });
 }
 
-// ==========================================
-//  パステルピンク惑星用の柔らかいグラデーション陰影シェーダー
-// ==========================================
+// 惑星用：元画像の「ミルキーアプリコット × くすみローズベージュ」グラデーション
 function createGradientPlanetMaterial(topHex, bottomHex) {
     return new THREE.ShaderMaterial({
         uniforms: {
@@ -945,9 +916,9 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
         vec3 baseCol = mix(uBottomColor, uTopColor, grad);
 
         float diff = dot(normalize(vNormal), uLightDir) * 0.5 + 0.5;
-        float shade = mix(0.76, 1.12, pow(diff, 1.2));
+        float shade = mix(0.82, 1.08, pow(diff, 1.15));
 
-        vec3 rim = vec3(1.0, 0.92, 0.96) * pow(1.0 - clamp(abs(vNormal.z), 0.0, 1.0), 2.4) * 0.22;
+        vec3 rim = vec3(1.0, 0.96, 0.92) * pow(1.0 - clamp(abs(vNormal.z), 0.0, 1.0), 2.4) * 0.18;
         gl_FragColor = vec4(baseCol * shade + rim, 1.0);
       }
     `,
@@ -955,20 +926,19 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
 }
 
 // ==========================================
-//  AI生成浮島（island.glb）用の自動パステルグラデーションシェーダー
-//  マテリアル分けがなくても高さと法線の向きで綺麗に塗り分ける
+//  浮島（island.glb）用：元画像の温かみあるクリーム＆ピーチピンク陶器風シェーダー
 // ==========================================
 function createIslandAutoGradientMaterial(minY, maxY) {
     return new THREE.ShaderMaterial({
         uniforms: {
             uMinY: { value: minY },
             uMaxY: { value: maxY },
-            // 上部の明るい色（ミルキーホワイト）
-            uTopColor: { value: new THREE.Color(0xfff7fa) },
-            // 中間の色（淡いベビーピンク）
-            uMidColor: { value: new THREE.Color(0xf8c4d8) },
-            // 下部・影の色（落ち着いたローズラベンダー）
-            uBottomColor: { value: new THREE.Color(0xcfa6c2) },
+            // 上部：温かみのあるミルキークリーム
+            uTopColor: { value: new THREE.Color(0xfff5e8) },
+            // 中間：くすんだ優しいピーチピンク
+            uMidColor: { value: new THREE.Color(0xf2cfc4) },
+            // 下部・影：落ち着いたローズベージュ
+            uBottomColor: { value: new THREE.Color(0xdcb0a8) },
             uLightDir: {
                 value: new THREE.Vector3(0.45, 0.78, 0.52).normalize(),
             },
@@ -1002,24 +972,22 @@ function createIslandAutoGradientMaterial(minY, maxY) {
         vec3 n = normalize(vWorldNormal);
         vec3 v = normalize(vViewDir);
 
-        // 高さ（0.0=底, 1.0=てっぺん）
         float h = clamp((vLocalPos.y - uMinY) / max(0.001, (uMaxY - uMinY)), 0.0, 1.0);
 
-        // 高さグラデーション
-        vec3 col = mix(uBottomColor, uMidColor, smoothstep(0.0, 0.55, h));
-        col = mix(col, uTopColor, smoothstep(0.45, 0.95, h));
+        vec3 col = mix(uBottomColor, uMidColor, smoothstep(0.0, 0.52, h));
+        col = mix(col, uTopColor, smoothstep(0.45, 0.96, h));
 
-        // 上を向いている面（屋根や地面）ほど少し白っぽく明るくする
-        float upFace = smoothstep(0.25, 0.9, n.y);
-        col = mix(col, uTopColor, upFace * 0.45);
+        // 上向きの面をほんのりクリーム色に
+        float upFace = smoothstep(0.2, 0.88, n.y);
+        col = mix(col, uTopColor, upFace * 0.48);
 
-        // 柔らかい陰影（クレイ／陶器風）
+        // クレイ・素焼き陶器っぽい柔らかい陰影
         float diff = dot(n, uLightDir) * 0.5 + 0.5;
-        float shade = mix(0.78, 1.12, pow(diff, 1.15));
+        float shade = mix(0.82, 1.08, pow(diff, 1.12));
 
-        // ふちのリムライト
+        // 優しいクリーム色のリムライト
         float fresnel = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.5);
-        vec3 rim = vec3(1.0, 0.95, 0.98) * fresnel * 0.28;
+        vec3 rim = vec3(1.0, 0.96, 0.91) * fresnel * 0.22;
 
         gl_FragColor = vec4(col * shade + rim, 1.0);
       }
@@ -1027,9 +995,6 @@ function createIslandAutoGradientMaterial(minY, maxY) {
     });
 }
 
-// ==========================================
-//  Tripoの浮島モデル（assets/models/island.glb）を読み込む
-// ==========================================
 function loadIslandModel() {
     return new Promise((resolve) => {
         const loader = new GLTFLoader();
@@ -1038,7 +1003,6 @@ function loadIslandModel() {
             (gltf) => {
                 const model = gltf.scene;
 
-                // バウンディングボックスからサイズを自動調整して中央に配置
                 const box = new THREE.Box3().setFromObject(model);
                 const size = box.getSize(new THREE.Vector3());
                 const center = box.getCenter(new THREE.Vector3());
@@ -1052,12 +1016,9 @@ function loadIslandModel() {
                     -center.z * scale,
                 );
 
-                // スケール前のローカルY範囲で自動グラデーションを適用
-                const localMinY = box.min.y;
-                const localMaxY = box.max.y;
                 const autoGradMat = createIslandAutoGradientMaterial(
-                    localMinY,
-                    localMaxY,
+                    box.min.y,
+                    box.max.y,
                 );
 
                 model.traverse((child) => {
@@ -1071,13 +1032,12 @@ function loadIslandModel() {
                 if (islandModelContainer) {
                     islandModelContainer.add(model);
                 }
-                console.log("浮島モデル(island.glb)を読み込みました");
                 resolve();
             },
             undefined,
             (err) => {
                 console.warn(
-                    `浮島モデルが見つかりません (${ISLAND_MODEL_PATH})。パスを確認してください。`,
+                    `浮島モデルが見つかりません (${ISLAND_MODEL_PATH})。`,
                     err,
                 );
                 resolve();
@@ -1086,14 +1046,10 @@ function loadIslandModel() {
     });
 }
 
-// ==========================================
-//  夢の浮島コンテナ（3Dモデル＋周りの惑星・雲海・シャボン玉・光柱）
-// ==========================================
 function createDreamFloatingIsland() {
     islandGroup = new THREE.Group();
     scene.add(islandGroup);
 
-    // GLBモデルを入れるコンテナ
     islandModelContainer = new THREE.Group();
     islandGroup.add(islandModelContainer);
 
@@ -1103,48 +1059,49 @@ function createDreamFloatingIsland() {
     islandOrbitingPlanets = [];
     islandBubbles = [];
 
+    // 全体の色味を「青ピンク」→「ミルキークリーム＆ピーチベージュ」に統一
     const milkyWallMat = new THREE.MeshStandardMaterial({
-        color: 0xfff6f7,
+        color: 0xfff7ee,
+        roughness: 0.62,
+        metalness: 0.02,
+    });
+    const palePeachMat = new THREE.MeshStandardMaterial({
+        color: 0xf4d6cb,
+        roughness: 0.64,
+        metalness: 0.02,
+    });
+    const mutedRoseMat = new THREE.MeshStandardMaterial({
+        color: 0xe2b7ae,
         roughness: 0.56,
         metalness: 0.03,
     });
-    const palePinkBaseMat = new THREE.MeshStandardMaterial({
-        color: 0xf8c8d8,
-        roughness: 0.58,
-        metalness: 0.03,
-    });
-    const deepRoseMat = new THREE.MeshStandardMaterial({
-        color: 0xeb92b2,
-        roughness: 0.48,
-        metalness: 0.05,
-    });
     const peachSakuraMat = new THREE.MeshStandardMaterial({
-        color: 0xf5adc6,
-        roughness: 0.54,
-        metalness: 0.04,
+        color: 0xf2c8be,
+        roughness: 0.6,
+        metalness: 0.02,
     });
     const trunkTaupeMat = new THREE.MeshStandardMaterial({
-        color: 0xc2929f,
-        roughness: 0.65,
-        metalness: 0.03,
+        color: 0xbca098,
+        roughness: 0.68,
+        metalness: 0.02,
     });
     const fluffyWhiteCloudMat = new THREE.MeshStandardMaterial({
-        color: 0xfffafc,
-        roughness: 0.64,
+        color: 0xfff8f2,
+        roughness: 0.68,
         metalness: 0.01,
     });
 
-    // 浮島の周りを螺旋状に巡る光のリング＆キラキラ粒子
+    // 光のリング＆キラキラ粒子
     const ringConfigs = [
-        { r: 14.5, y: -1.8, tiltX: 0.14, tiltZ: -0.08, opacity: 0.72 },
-        { r: 15.8, y: -2.9, tiltX: -0.12, tiltZ: 0.1, opacity: 0.52 },
-        { r: 8.2, y: -5.4, tiltX: 0.05, tiltZ: 0.04, opacity: 0.58 },
+        { r: 14.5, y: -1.8, tiltX: 0.14, tiltZ: -0.08, opacity: 0.68 },
+        { r: 15.8, y: -2.9, tiltX: -0.12, tiltZ: 0.1, opacity: 0.48 },
+        { r: 8.2, y: -5.4, tiltX: 0.05, tiltZ: 0.04, opacity: 0.52 },
     ];
     for (const rc of ringConfigs) {
         const ringMesh = new THREE.Mesh(
             new THREE.TorusGeometry(rc.r, 0.09, 10, 96),
             new THREE.MeshBasicMaterial({
-                color: 0xfff5fa,
+                color: 0xfff6ed,
                 transparent: true,
                 opacity: rc.opacity,
             }),
@@ -1172,25 +1129,25 @@ function createDreamFloatingIsland() {
     islandSparklePoints = new THREE.Points(
         starGeo,
         new THREE.PointsMaterial({
-            color: 0xffffff,
-            size: 0.58,
+            color: 0xfffaf0,
+            size: 0.52,
             transparent: true,
-            opacity: 0.9,
+            opacity: 0.85,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
         }),
     );
     islandGroup.add(islandSparklePoints);
 
-    // 浮島の周りを浮遊するグラデーションピンク惑星
+    // 浮島の周りの惑星（くすみピーチ＆クリームベージュに統一）
     const planetSpecs = [
         {
             r: 4.1,
             dist: 24.5,
             y: 12.2,
             ang: -0.58,
-            topCol: 0xfad2e0,
-            botCol: 0xe388aa,
+            topCol: 0xf7dcd0,
+            botCol: 0xe0b2a8,
             hasMoonlet: true,
             speed: 0.06,
         },
@@ -1199,8 +1156,8 @@ function createDreamFloatingIsland() {
             dist: 22.0,
             y: 3.2,
             ang: 3.45,
-            topCol: 0xf7bfd4,
-            botCol: 0xde7ea2,
+            topCol: 0xf5d4c8,
+            botCol: 0xdcaaa0,
             hasMoonlet: true,
             speed: -0.07,
         },
@@ -1209,8 +1166,8 @@ function createDreamFloatingIsland() {
             dist: 19.5,
             y: 13.0,
             ang: 2.35,
-            topCol: 0xfce0ea,
-            botCol: 0xeb9ab8,
+            topCol: 0xf9e4d8,
+            botCol: 0xe6bab0,
             hasMoonlet: false,
             speed: 0.09,
         },
@@ -1219,8 +1176,8 @@ function createDreamFloatingIsland() {
             dist: 17.5,
             y: -4.2,
             ang: 0.65,
-            topCol: 0xf9cbd9,
-            botCol: 0xe688aa,
+            topCol: 0xf6d8cc,
+            botCol: 0xe0b0a6,
             hasMoonlet: false,
             speed: -0.12,
         },
@@ -1229,8 +1186,8 @@ function createDreamFloatingIsland() {
             dist: 18.2,
             y: -1.5,
             ang: 3.75,
-            topCol: 0xfce2ec,
-            botCol: 0xee9db9,
+            topCol: 0xf9e6da,
+            botCol: 0xe8bdb4,
             hasMoonlet: false,
             speed: 0.1,
         },
@@ -1269,14 +1226,14 @@ function createDreamFloatingIsland() {
         });
     }
 
-    // パステルストライプの気球＆木が乗った小さな浮き雲
+    // ストライプの気球＆木が乗った小さな浮き雲
     islandBalloonGroup = new THREE.Group();
     islandBalloonGroup.position.set(10.2, 9.2, 3.0);
     islandGroup.add(islandBalloonGroup);
 
     const balloonEnvelope = new THREE.Mesh(
         new THREE.SphereGeometry(1.75, 24, 20),
-        palePinkBaseMat,
+        palePeachMat,
     );
     balloonEnvelope.scale.set(0.95, 1.25, 0.95);
     islandBalloonGroup.add(balloonEnvelope);
@@ -1284,7 +1241,7 @@ function createDreamFloatingIsland() {
     for (let b = 0; b < 4; b++) {
         const stripe = new THREE.Mesh(
             new THREE.TorusGeometry(1.68, 0.12, 8, 28),
-            b % 2 === 0 ? deepRoseMat : milkyWallMat,
+            b % 2 === 0 ? mutedRoseMat : milkyWallMat,
         );
         stripe.scale.set(0.95, 1.25, 0.95);
         stripe.rotation.y = (b / 4) * Math.PI;
@@ -1331,7 +1288,7 @@ function createDreamFloatingIsland() {
     miniCanopy.position.set(0.25, 2.05, 0);
     islandMiniCloudIsland.add(miniCanopy);
 
-    // 虹色に反射するシャボン玉
+    // シャボン玉
     const bubbleMat = createSoapBubbleMaterial();
     const bubbleSpecs = [
         { x: -12.5, y: 8.2, z: 4.5, r: 1.05 },
@@ -1358,7 +1315,7 @@ function createDreamFloatingIsland() {
         });
     }
 
-    // 浮島のすぐ下に厚くもくもくと連なる2層の雲海
+    // 浮島のすぐ下の2層の雲海
     const innerSeaCount = 16;
     for (let i = 0; i < innerSeaCount; i++) {
         const ang = (i / innerSeaCount) * Math.PI * 2;
@@ -1390,7 +1347,7 @@ function createDreamFloatingIsland() {
     // 新しい夢が生まれたときの光の柱＆ライト
     const beamGeo = new THREE.CylinderGeometry(3.8, 1.8, 18, 32, 1, true);
     const beamMat = new THREE.MeshBasicMaterial({
-        color: 0xfff2fa,
+        color: 0xfff5ec,
         transparent: true,
         opacity: 0.0,
         side: THREE.DoubleSide,
@@ -1401,7 +1358,7 @@ function createDreamFloatingIsland() {
     islandBeamMesh.position.set(0.6, 12.5, -0.4);
     islandGroup.add(islandBeamMesh);
 
-    islandCastleLight = new THREE.PointLight(0xffb8dc, 0, 32);
+    islandCastleLight = new THREE.PointLight(0xffdfc8, 0, 32);
     islandCastleLight.position.set(0.6, 9.5, 2.0);
     islandGroup.add(islandCastleLight);
 }
@@ -1434,9 +1391,9 @@ function createConnectionLinesObject() {
     geometry.setDrawRange(0, 0);
 
     const material = new THREE.LineBasicMaterial({
-        color: 0xf08cb6,
+        color: 0xe6a8a2,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.42,
     });
 
     connectionLinesMesh = new THREE.LineSegments(geometry, material);
@@ -1958,9 +1915,6 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
     }
 }
 
-// ==========================================
-//  新しい夢が投稿されたとき、浮島から空へ飛び出すアニメーション
-// ==========================================
 function spawnCloudFromIslandCastle(
     tintHexColor = 0xff8ec2,
     dreamMeta = null,
@@ -2024,9 +1978,6 @@ function spawnCloudFromIslandCastle(
     }
 }
 
-// ==========================================
-//  持ち物シートを指で引き下げて閉じるスワイプジェスチャー
-// ==========================================
 function setupBoxSheetSwipeToClose() {
     const sheet = document.getElementById("box-sheet");
     if (!sheet) return;
@@ -2091,9 +2042,6 @@ function setupBoxSheetSwipeToClose() {
     sheet.addEventListener("touchcancel", endSheetDrag);
 }
 
-// ==========================================
-//  yumetタブ専用タッチ操作（タップで弾む＆吹き出し / なでると視線追従）
-// ==========================================
 function setupYumetTouchInteraction(domElement) {
     if (!domElement) return;
 
@@ -2157,9 +2105,6 @@ function setupYumetTouchInteraction(domElement) {
     domElement.addEventListener("pointercancel", handlePointerRelease);
 }
 
-// ==========================================
-//  体験者スマホUI（mirea / yumet 切り替え・ボックス開閉・画像拡大モーダル）
-// ==========================================
 function setupExploreUI() {
     const tabMireaBtn = document.getElementById("tab-mirea");
     const tabYumetBtn = document.getElementById("tab-yumet");
@@ -2370,7 +2315,6 @@ function showCollectBanner() {
     }, 3600);
 }
 
-// ユメットが他の夢を持ち帰る処理（3分に1枚ペース・最大10個まで）
 function startAutoCollectWander() {
     setInterval(() => {
         if (activeTab === "yumet") return;
@@ -2696,7 +2640,6 @@ function animate() {
         outerGridLines.rotation.y = -elapsed * 0.01;
     }
 
-    // 夢の浮島のゆったりした浮遊＆回転アニメーション
     if (islandGroup) {
         islandGroup.position.y = -1.5 + Math.sin(elapsed * 0.65) * 0.65;
         islandGroup.rotation.y = Math.sin(elapsed * 0.18) * 0.14;
@@ -2729,7 +2672,6 @@ function animate() {
             b.baseY + Math.sin(elapsed * b.speed + b.phase) * 0.55;
     }
 
-    // 新しい夢が生まれたときの光柱演出
     if (islandSpawnKeepTimer > 0) {
         islandSpawnKeepTimer -= delta;
         islandSpawnGlowProgress = THREE.MathUtils.lerp(
@@ -2802,7 +2744,6 @@ function updateCloudAvatars(delta, elapsed) {
 
         updateEyeBlink(a, elapsed);
 
-        // 新しい夢が浮島から空へ昇って広がるアニメーション
         if (a.state === "ISLAND_ASCEND") {
             a.emergeProgress += delta * 0.42;
             const t = Math.min(a.emergeProgress, 1);
@@ -2901,7 +2842,6 @@ function updateCloudAvatars(delta, elapsed) {
 
         a.baseY = THREE.MathUtils.lerp(a.baseY, myCluster.y, 0.01);
 
-        // 浮島の周辺（半径24以内）に入らないよう外へ押し出す
         const distIslandSq =
             a.mesh.position.x * a.mesh.position.x +
             a.mesh.position.z * a.mesh.position.z;
