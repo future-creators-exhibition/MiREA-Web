@@ -46,10 +46,13 @@
         </main>
 
         <script>
+            const TOTAL_IMAGES = 223;
             const params = new URLSearchParams(window.location.search);
             const rawId = parseInt(params.get("id"), 10);
             const imageId =
-                !isNaN(rawId) && rawId >= 1 && rawId <= 45 ? rawId : 1;
+                !isNaN(rawId) && rawId >= 1 && rawId <= TOTAL_IMAGES
+                    ? rawId
+                    : 1;
 
             const imagePath = `../main-terminal/assets/collage/collage${imageId}.jpg`;
             const imgEl = document.getElementById("result-image");
