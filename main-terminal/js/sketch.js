@@ -39,53 +39,9 @@ let qrSlideY = 20;
 let dreamClouds = [];
 let particles = [];
 
-// スキャン演出用データログ配列
-let hexLogs = [];
-const LOG_LABELS = [
-    "REM_DREAM_WAVE",
-    "PASTEL_MEMORY_0x8F",
-    "SUBCONSCIOUS_CLOUD",
-    "VISUAL_ECHO_MAP",
-    "FRAGMENT_ALIGN_OK",
-    "SOFT_MEMORY_EXTRACT",
-    "DREAM_SEED_LOCKED",
-];
-
-// 手形のワイヤーフレーム座標
-const HAND_CONTOUR = [
-    { x: -0.22, y: 0.65 },
-    { x: -0.28, y: 0.25 },
-    { x: -0.58, y: 0.05 },
-    { x: -0.72, y: -0.18 },
-    { x: -0.45, y: -0.22 },
-    { x: -0.35, y: -0.15 },
-    { x: -0.4, y: -0.72 },
-    { x: -0.22, y: -0.72 },
-    { x: -0.18, y: -0.22 },
-    { x: -0.14, y: -0.85 },
-    { x: 0.04, y: -0.85 },
-    { x: 0.04, y: -0.22 },
-    { x: 0.14, y: -0.76 },
-    { x: 0.3, y: -0.72 },
-    { x: 0.22, y: -0.18 },
-    { x: 0.38, y: -0.55 },
-    { x: 0.5, y: -0.48 },
-    { x: 0.32, y: 0.25 },
-    { x: 0.22, y: 0.65 },
-];
-
-// 手のひら内部の生体スキャンポイント
-const HAND_NODES = [
-    { x: 0.0, y: 0.35 },
-    { x: -0.15, y: 0.1 },
-    { x: 0.12, y: 0.08 },
-    { x: 0.0, y: -0.05 },
-    { x: -0.3, y: -0.45 },
-    { x: -0.05, y: -0.52 },
-    { x: 0.18, y: -0.46 },
-    { x: 0.35, y: -0.32 },
-    { x: -0.55, y: -0.08 },
-];
+// スキャン演出用：有機的な霧オーブ＆光の粒子
+let scanOrbs = [];
+let scanDust = [];
 
 // Web Serial API 関連
 let port = null;
@@ -115,6 +71,7 @@ function setup() {
 
     resetUnusedPool();
     initDreamAtmosphere();
+    initScanOrganicElements();
     resetToStandby(false);
 }
 
@@ -190,6 +147,53 @@ function initDreamAtmosphere() {
             vy: random(-0.45, -0.1),
             alpha: random(90, 180),
             isPink: random() > 0.4,
+        });
+    }
+}
+
+// スキャン演出用の有機的なオーブ＆集まる光の粒子
+function initScanOrganicElements() {
+    scanOrbs = [];
+    const orbPalette = [
+        [255, 182, 214], // ローズピンク
+        [216, 192, 255], // ラベンダー
+        [194, 230, 255], // ベビーブルー
+        [255, 220, 198], // ピーチクリーム
+        [255, 240, 248], // ミルキーホワイト
+    ];
+    for (let i = 0; i < 5; i++) {
+        scanOrbs.push({
+            angleOffset: i * (360 / 5),
+            noiseSeed: random(1000),
+            baseSize: random(240, 380),
+            col: orbPalette[i % orbPalette.length],
+        });
+    }
+
+    resetScanDust();
+}
+
+function resetScanDust() {
+    scanDust = [];
+    const maxR = Math.max(width, height) * 0.58;
+    const minR = Math.min(width, height) * 0.16;
+    const dustPalette = [
+        [244, 158, 196],
+        [204, 178, 245],
+        [182, 222, 252],
+        [255, 255, 255],
+    ];
+    for (let i = 0; i < 85; i++) {
+        const baseDist = random(minR, maxR);
+        scanDust.push({
+            angle: random(360),
+            baseDist: baseDist,
+            dist: baseDist,
+            angularSpeed: random(0.12, 0.38) * (random() > 0.5 ? 1 : -1),
+            size: random(3, 10),
+            noiseOffset: random(1000),
+            alpha: random(100, 210),
+            col: random(dustPalette),
         });
     }
 }
@@ -289,372 +293,172 @@ function drawStandbyVisual() {
 }
 
 // ==========================================
-//  夢のスキャン演出（左：記憶波形 / 中央：HUD / 右：手形レーザー）
+//  夢のスキャン演出（有機的な霧オーブ・波紋・光の収束）
 // ==========================================
 function drawScanningVisual() {
     let elapsed = millis() - stateStartTime;
     let progress = constrain(elapsed / SCAN_DURATION, 0, 1);
 
-    drawScanGrid();
-    drawLeftDataPanel(progress);
-    drawRightHandScanner(progress);
-    drawCenterHudRing(progress);
+    // 終盤（82%以降）で中央へふっと収束して余韻を作る係数
+    let converge = constrain(map(progress, 0.82, 1.0, 0, 1), 0, 1);
+    let convergeEase = converge * converge * (3 - 2 * converge);
+
+    const cx = width / 2;
+    const cy = height / 2 - 20;
+    const breath = sin(frameCount * 2.1);
+
+    // 1. 中央で混ざり合う淡い霧のオーブ
+    drawOrganicScanOrbs(cx, cy, progress, convergeEase, breath);
+
+    // 2. ノイズで揺らぐ柔らかい波紋
+    drawOrganicScanRipples(cx, cy, progress, convergeEase, breath);
+
+    // 3. 外側から中央へすくい上げられる光の粒子
+    drawConvergingScanDust(cx, cy, progress, convergeEase);
+
+    // 4. 中央の核となるミルキーな光の呼吸
+    drawScanCoreGlow(cx, cy, progress, convergeEase, breath);
 
     if (elapsed >= SCAN_DURATION) {
         transitionToReveal();
     }
 }
 
-function drawScanGrid() {
+function drawOrganicScanOrbs(cx, cy, progress, convergeEase, breath) {
     push();
-    stroke(230, 165, 195, 38);
-    strokeWeight(1);
-    const step = 64;
-    for (let x = 0; x < width; x += step) {
-        line(x, 0, x, height);
-    }
-    for (let y = 0; y < height; y += step) {
-        line(0, y, width, y);
-    }
-    pop();
-}
+    const ctx = drawingContext;
+    const spread = lerp(140, 24, progress) * (1 - convergeEase * 0.75);
+    const scaleBoost = 1 + breath * 0.08 + progress * 0.18;
 
-// 左側パネル：夢の波形データ・解析バー・HEXメモリダンプ（すりガラス風）
-function drawLeftDataPanel(progress) {
-    const panelW = min(width * 0.28, 360);
-    const panelH = min(height * 0.56, 460);
-    const centerX = width * 0.21;
-    const centerY = height * 0.46;
-    const leftX = centerX - panelW / 2;
-    const topY = centerY - panelH / 2;
+    for (let orb of scanOrbs) {
+        const nX = (noise(orb.noiseSeed + frameCount * 0.008) - 0.5) * 90;
+        const nY = (noise(orb.noiseSeed + 50 + frameCount * 0.008) - 0.5) * 90;
+        const ang = orb.angleOffset + frameCount * (0.28 + progress * 0.35);
 
-    push();
-    // 半透明ホワイトのパネル背景
-    rectMode(CENTER);
-    fill(255, 255, 255, 185);
-    stroke(235, 155, 190, 130);
-    strokeWeight(1.5);
-    rect(centerX, centerY, panelW, panelH, 12);
+        const ox = cx + cos(ang) * spread + nX * (1 - convergeEase);
+        const oy = cy + sin(ang) * spread + nY * (1 - convergeEase);
+        const size = orb.baseSize * scaleBoost * (1 - convergeEase * 0.35);
 
-    drawCornerBrackets(centerX, centerY, panelW, panelH, 12);
+        const alphaNorm = (0.36 + progress * 0.18) * (1 - convergeEase * 0.25);
+        const grad = ctx.createRadialGradient(ox, oy, 0, ox, oy, size / 2);
+        grad.addColorStop(
+            0,
+            `rgba(${orb.col[0]}, ${orb.col[1]}, ${orb.col[2]}, ${alphaNorm})`,
+        );
+        grad.addColorStop(
+            0.55,
+            `rgba(${orb.col[0]}, ${orb.col[1]}, ${orb.col[2]}, ${alphaNorm * 0.42})`,
+        );
+        grad.addColorStop(
+            1,
+            `rgba(${orb.col[0]}, ${orb.col[1]}, ${orb.col[2]}, 0)`,
+        );
 
-    // ヘッダーラベル
-    fill(217, 107, 152, 235);
-    noStroke();
-    textAlign(LEFT, TOP);
-    textSize(12);
-    text("DREAM STREAM // MEMORY ANALYSIS", leftX + 16, topY + 14);
-
-    // 1. 夢の周波数波形
-    const waveTop = topY + 46;
-    const waveH = 85;
-    const waveW = panelW - 32;
-    fill(255, 245, 250, 170);
-    stroke(235, 165, 195, 90);
-    rectMode(CORNER);
-    rect(leftX + 16, waveTop, waveW, waveH, 6);
-
-    // メイン波形（ローズピンク）
-    noFill();
-    stroke(228, 110, 162, 220);
-    strokeWeight(2);
-    beginShape();
-    for (let x = 0; x <= waveW; x += 4) {
-        let freq1 = sin(x * 3 + frameCount * 8) * 18;
-        let freq2 = cos(x * 7 - frameCount * 12) * 10;
-        let noiseVal = (noise(x * 0.05, frameCount * 0.08) - 0.5) * 24;
-        let y = waveTop + waveH / 2 + (freq1 + freq2 + noiseVal) * 0.75;
-        vertex(leftX + 16 + x, y);
-    }
-    endShape();
-
-    // サブ波形（ラベンダーブルー）
-    stroke(165, 155, 235, 170);
-    strokeWeight(1.5);
-    beginShape();
-    for (let x = 0; x <= waveW; x += 6) {
-        let y = waveTop + waveH / 2 + sin(x * 2 - frameCount * 5) * 20;
-        vertex(leftX + 16 + x, y);
-    }
-    endShape();
-
-    // 2. 3つのサブ解析プログレスバー
-    const barsTop = waveTop + waveH + 22;
-    const metrics = [
-        { label: "DREAM SYNC", val: constrain(progress * 1.25, 0, 1) },
-        {
-            label: "MEMORY FRAGMENT",
-            val: constrain((progress - 0.15) * 1.2, 0, 1),
-        },
-        {
-            label: "ICON CRYSTALLIZE",
-            val: constrain((progress - 0.3) * 1.4, 0, 1),
-        },
-    ];
-
-    for (let i = 0; i < metrics.length; i++) {
-        let y = barsTop + i * 38;
-        fill(105, 88, 115, 220);
+        ctx.fillStyle = grad;
         noStroke();
-        textSize(10);
-        textAlign(LEFT, TOP);
-        text(metrics[i].label, leftX + 16, y);
-
-        textAlign(RIGHT, TOP);
-        fill(217, 107, 152);
-        text(`${floor(metrics[i].val * 100)}%`, leftX + panelW - 16, y);
-
-        // バー背景
-        fill(235, 215, 228, 150);
-        rect(leftX + 16, y + 16, waveW, 6, 3);
-
-        // バー進行
-        fill(238, 130, 178, 225);
-        rect(leftX + 16, y + 16, waveW * metrics[i].val, 6, 3);
+        circle(ox, oy, size);
     }
-
-    // 3. 高速HEXメモリログ表示
-    const logTop = barsTop + 124;
-    const logH = panelH - (logTop - topY) - 16;
-    if (frameCount % 5 === 0) {
-        let hexCode = floor(random(0x100000, 0xffffff))
-            .toString(16)
-            .toUpperCase();
-        let tag = random(LOG_LABELS);
-        hexLogs.push(`[0x${hexCode}] ${tag}`);
-        if (hexLogs.length > 7) hexLogs.shift();
-    }
-
-    fill(255, 246, 251, 190);
-    stroke(235, 165, 195, 80);
-    rect(leftX + 16, logTop, waveW, logH, 6);
-
-    noStroke();
-    textAlign(LEFT, TOP);
-    textSize(10);
-    for (let i = 0; i < hexLogs.length; i++) {
-        let alpha = map(i, 0, hexLogs.length, 100, 240);
-        fill(130, 105, 145, alpha);
-        text(hexLogs[i], leftX + 24, logTop + 10 + i * 18);
-    }
-
     pop();
 }
 
-// 右側パネル：手形ホログラム＆上下レーザースキャン
-function drawRightHandScanner(progress) {
-    const panelW = min(width * 0.28, 360);
-    const panelH = min(height * 0.56, 460);
-    const centerX = width * 0.79;
-    const centerY = height * 0.46;
-    const leftX = centerX - panelW / 2;
-    const topY = centerY - panelH / 2;
-
+function drawOrganicScanRipples(cx, cy, progress, convergeEase, breath) {
     push();
-    rectMode(CENTER);
-    fill(255, 255, 255, 185);
-    stroke(235, 155, 190, 130);
-    strokeWeight(1.5);
-    rect(centerX, centerY, panelW, panelH, 12);
-
-    drawCornerBrackets(centerX, centerY, panelW, panelH, 12);
-
-    fill(217, 107, 152, 235);
-    noStroke();
-    textAlign(LEFT, TOP);
-    textSize(12);
-    text("PALM IMPRINT // LIGHT SCAN", leftX + 16, topY + 14);
-
-    const handScale = min(panelW, panelH) * 0.44;
-    const handCenterY = centerY + 15;
-
-    let scanNormY = sin(frameCount * 3.2);
-    let laserY = handCenterY + scanNormY * (handScale * 0.95);
-
-    push();
-    translate(centerX, handCenterY);
-
+    translate(cx, cy);
     noFill();
-    stroke(235, 165, 195, 70);
-    circle(0, 0, handScale * 1.6);
-    circle(0, 0, handScale * 1.1);
 
-    // 1. 手形ワイヤーフレームの塗り（淡いピンクのホログラム）
-    fill(255, 200, 224, 75);
-    stroke(228, 115, 165, 190);
-    strokeWeight(1.8);
-    beginShape();
-    for (let pt of HAND_CONTOUR) {
-        vertex(pt.x * handScale, pt.y * handScale);
-    }
-    endShape(CLOSE);
+    const ringCount = 3;
+    const minDim = Math.min(width, height);
 
-    // 2. 内部の神経ネットワーク線
-    stroke(185, 160, 230, 110);
-    strokeWeight(1);
-    for (let i = 0; i < HAND_NODES.length; i++) {
-        for (let j = i + 1; j < HAND_NODES.length; j++) {
-            let d = dist(
-                HAND_NODES[i].x,
-                HAND_NODES[i].y,
-                HAND_NODES[j].x,
-                HAND_NODES[j].y,
-            );
-            if (d < 0.55) {
-                line(
-                    HAND_NODES[i].x * handScale,
-                    HAND_NODES[i].y * handScale,
-                    HAND_NODES[j].x * handScale,
-                    HAND_NODES[j].y * handScale,
-                );
-            }
-        }
-    }
+    for (let rIdx = 0; rIdx < ringCount; rIdx++) {
+        const phase =
+            (frameCount * (0.0038 + progress * 0.0022) + rIdx / ringCount) % 1;
+        const baseRadius =
+            lerp(minDim * 0.08, minDim * 0.34, phase) *
+            (1 - convergeEase * 0.45);
+        const fade = sin(phase * 180);
+        const alpha = fade * (120 + progress * 60) * (1 - convergeEase * 0.7);
 
-    // 3. 生体ポイント
-    for (let node of HAND_NODES) {
-        let nx = node.x * handScale;
-        let ny = node.y * handScale;
-        let localLaserY = scanNormY * (handScale * 0.95);
-        let distToLaser = abs(ny - localLaserY);
-
-        if (distToLaser < 28) {
-            fill(255, 130, 180, 240);
-            noStroke();
-            circle(nx, ny, 9);
-            noFill();
-            stroke(255, 150, 195, 180);
-            circle(nx, ny, 20);
+        if (rIdx % 2 === 0) {
+            stroke(236, 148, 190, alpha);
+            strokeWeight(2.2);
         } else {
-            fill(195, 155, 230, 180);
-            noStroke();
-            circle(nx, ny, 5);
+            stroke(196, 174, 240, alpha * 0.9);
+            strokeWeight(1.6);
         }
+
+        beginShape();
+        const steps = 64;
+        for (let i = 0; i <= steps; i++) {
+            const a = (360 / steps) * i;
+            const nx = cos(a) * 1.15 + frameCount * 0.012;
+            const ny = sin(a) * 1.15 + rIdx * 8;
+            const wobble = (noise(nx, ny) - 0.5) * (34 + progress * 16);
+            const r = baseRadius + wobble + breath * 8;
+            curveVertex(cos(a) * r, sin(a) * r);
+        }
+        endShape(CLOSE);
     }
-    pop();
-
-    // 4. 上下往復レーザービーム（淡いピンク＆ホワイトの光線）
-    const beamW = panelW - 28;
-    noStroke();
-    for (let offset = -18; offset <= 18; offset += 3) {
-        let alpha = map(abs(offset), 0, 18, 110, 0);
-        fill(255, 145, 195, alpha);
-        rectMode(CENTER);
-        rect(centerX, laserY + offset, beamW, 3);
-    }
-
-    stroke(255, 255, 255, 250);
-    strokeWeight(2.5);
-    line(centerX - beamW / 2, laserY, centerX + beamW / 2, laserY);
-
-    fill(228, 110, 162);
-    noStroke();
-    triangle(
-        centerX - beamW / 2,
-        laserY,
-        centerX - beamW / 2 - 8,
-        laserY - 5,
-        centerX - beamW / 2 - 8,
-        laserY + 5,
-    );
-    triangle(
-        centerX + beamW / 2,
-        laserY,
-        centerX + beamW / 2 + 8,
-        laserY - 5,
-        centerX + beamW / 2 + 8,
-        laserY + 5,
-    );
-
-    fill(130, 105, 145, 200);
-    textAlign(CENTER, BOTTOM);
-    textSize(11);
-    text(
-        `SCAN DEPTH: ${floor(map(scanNormY, -1, 1, 0, 100))}% // ACTIVE`,
-        centerX,
-        topY + panelH - 14,
-    );
 
     pop();
 }
 
-// 中央の統合HUDリング
-function drawCenterHudRing(progress) {
+function drawConvergingScanDust(cx, cy, progress, convergeEase) {
     push();
-    translate(width / 2, height * 0.46);
-
-    // 中央の柔らかい白円ベース
-    fill(255, 255, 255, 175);
     noStroke();
-    circle(0, 0, 180);
+    const gatherEase = pow(progress, 1.35);
 
-    noFill();
-    push();
-    rotate(frameCount * 0.8);
-    stroke(235, 155, 190, 110);
-    strokeWeight(1.2);
-    for (let a = 0; a < 360; a += 10) {
-        let r1 = 115;
-        let r2 = a % 30 === 0 ? 126 : 120;
-        line(cos(a) * r1, sin(a) * r1, cos(a) * r2, sin(a) * r2);
+    for (let p of scanDust) {
+        p.angle += p.angularSpeed * (1 + progress * 2.2);
+
+        const targetDist = lerp(p.baseDist, 18, gatherEase);
+        p.dist = lerp(p.dist, targetDist, 0.05) * (1 - convergeEase * 0.14);
+
+        const wobble =
+            (noise(p.noiseOffset + frameCount * 0.012) - 0.5) *
+            36 *
+            (1 - convergeEase);
+        const x = cx + cos(p.angle) * (p.dist + wobble);
+        const y = cy + sin(p.angle) * (p.dist + wobble);
+
+        const alpha =
+            p.alpha * (0.65 + progress * 0.4) * (1 - convergeEase * 0.4);
+
+        // 外側の柔らかい滲み
+        fill(p.col[0], p.col[1], p.col[2], alpha * 0.32);
+        circle(x, y, p.size * 2.8);
+
+        // 芯の粒
+        fill(255, 255, 255, alpha * 0.9);
+        circle(x, y, p.size);
     }
-    pop();
-
-    push();
-    rotate(-frameCount * 1.5);
-    stroke(195, 170, 235, 140);
-    strokeWeight(1.5);
-    arc(0, 0, 195, 195, 0, 110);
-    arc(0, 0, 195, 195, 180, 290);
-    pop();
-
-    // プログレスアーク
-    stroke(240, 215, 228, 160);
-    strokeWeight(5);
-    circle(0, 0, 165);
-
-    stroke(235, 120, 170, 235);
-    strokeWeight(5);
-    arc(0, 0, 165, 165, -90, -90 + progress * 360);
-
-    // 左右パネルへ繋がるデータリンク線
-    stroke(235, 160, 195, 110);
-    strokeWeight(1.2);
-    line(-135, 0, -width * 0.15, 0);
-    line(135, 0, width * 0.15, 0);
-
-    // 中央パーセンテージ表示
-    fill(92, 77, 102);
-    noStroke();
-    textAlign(CENTER, CENTER);
-    textSize(26);
-    text(`${floor(progress * 100)}%`, 0, -4);
-
-    fill(217, 107, 152);
-    textSize(10);
-    text("EXTRACTING", 0, 18);
-
     pop();
 }
 
-function drawCornerBrackets(cx, cy, w, h, len) {
-    let l = cx - w / 2;
-    let r = cx + w / 2;
-    let t = cy - h / 2;
-    let b = cy + h / 2;
+function drawScanCoreGlow(cx, cy, progress, convergeEase, breath) {
+    push();
+    const ctx = drawingContext;
+    const baseSize =
+        lerp(130, 260, progress) + breath * 18 + sin(convergeEase * 180) * 140;
 
-    stroke(235, 130, 175, 210);
-    strokeWeight(2);
-    noFill();
+    // 淡いホワイト＆ピンクの光輪
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, baseSize / 2);
+    const coreAlpha = 0.68 + progress * 0.22 + sin(convergeEase * 180) * 0.12;
+    grad.addColorStop(0, `rgba(255, 255, 255, ${min(coreAlpha, 0.98)})`);
+    grad.addColorStop(0.45, `rgba(255, 224, 240, ${0.42 + progress * 0.18})`);
+    grad.addColorStop(0.8, `rgba(224, 206, 255, ${0.18 + progress * 0.12})`);
+    grad.addColorStop(1, "rgba(255, 255, 255, 0)");
 
-    line(l, t + len, l, t);
-    line(l, t, l + len, t);
-    line(r - len, t, r, t);
-    line(r, t, r, t + len);
-    line(l, b - len, l, b);
-    line(l, b, l + len, b);
-    line(r - len, b, r, b);
-    line(r, b, r, b - len);
+    ctx.fillStyle = grad;
+    noStroke();
+    circle(cx, cy, baseSize);
+
+    // 終盤の余韻の白いヴェール
+    if (convergeEase > 0) {
+        const flashAlpha = sin(convergeEase * 180) * 115;
+        fill(255, 250, 253, flashAlpha);
+        circle(cx, cy, lerp(180, Math.max(width, height) * 0.85, convergeEase));
+    }
+    pop();
 }
 
 // ==========================================
@@ -829,7 +633,7 @@ function startScan() {
 
     systemState = "SCANNING";
     stateStartTime = millis();
-    hexLogs = [];
+    resetScanDust();
     pickNextImage();
 
     const standbyEl = document.getElementById("standby-guide");
