@@ -2,13 +2,12 @@
 //  MiREA - Dream World Visual & Serial Controller
 // ==========================================
 
-const TOTAL_IMAGES = 45;
+const TOTAL_IMAGES = 223;
 const IMAGE_DIR = "assets/collage/";
 const IMAGE_PREFIX = "collage";
 const IMAGE_EXT = ".jpg";
 const BASE_SHARE_URL =
     "https://future-creators-exhibition.github.io/MiREA-Web/mobile-client/dream_map_view.html?id=";
-let collageImages = [];
 let unusedIndices = [];
 let currentImage = null;
 let currentImageIndex = 1;
@@ -49,19 +48,6 @@ let writer = null;
 let reader = null;
 let serialBuffer = "";
 
-function preload() {
-    for (let i = 1; i <= TOTAL_IMAGES; i++) {
-        let path = `${IMAGE_DIR}${IMAGE_PREFIX}${i}${IMAGE_EXT}`;
-        collageImages[i] = loadImage(
-            path,
-            () => {},
-            () => {
-                console.warn(`画像が見つかりません: ${path}`);
-            },
-        );
-    }
-}
-
 function setup() {
     let canvas = createCanvas(windowWidth, windowHeight);
     canvas.parent("canvas-container");
@@ -98,7 +84,17 @@ function pickNextImage() {
         resetUnusedPool();
     }
     currentImageIndex = unusedIndices.pop();
-    currentImage = collageImages[currentImageIndex];
+    currentImage = null;
+
+    // 223枚あるため、スキャン開始時に選ばれた1枚だけを読み込む
+    const path = `${IMAGE_DIR}${IMAGE_PREFIX}${currentImageIndex}${IMAGE_EXT}`;
+    currentImage = loadImage(
+        path,
+        () => {},
+        () => {
+            console.warn(`画像が見つかりません: ${path}`);
+        },
+    );
 
     const targetUrl = `${BASE_SHARE_URL}${currentImageIndex}`;
     const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=10&color=5c4d66&bgcolor=ffffff&data=${encodeURIComponent(targetUrl)}`;
