@@ -227,7 +227,7 @@ async function init() {
     const container = document.getElementById("canvas-container");
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xfff6f2, 0.0012);
+    scene.fog = new THREE.FogExp2(0xfff6f2, 0.0011);
 
     camera = new THREE.PerspectiveCamera(
         50,
@@ -244,7 +244,7 @@ async function init() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 1.12;
     renderer.domElement.style.touchAction = "none";
     container.appendChild(renderer.domElement);
 
@@ -377,16 +377,17 @@ function buildFallbackPalette(baseHex) {
 }
 
 function setupLights() {
-    const hemiLight = new THREE.HemisphereLight(0xfffaf2, 0xd8bcb0, 1.3);
+    // 影側を明るくふんわり保つ環境光
+    const hemiLight = new THREE.HemisphereLight(0xfffaf4, 0xf0dcd0, 1.55);
     hemiLight.position.set(0, 90, 0);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff1de, 1.45);
-    dirLight.position.set(32, 58, 42);
+    const dirLight = new THREE.DirectionalLight(0xfff4e6, 1.35);
+    dirLight.position.set(28, 56, 48);
     scene.add(dirLight);
 
-    const rimLight = new THREE.DirectionalLight(0xfbe0ce, 0.85);
-    rimLight.position.set(-42, 18, -32);
+    const rimLight = new THREE.DirectionalLight(0xfde8da, 0.9);
+    rimLight.position.set(-42, 22, -30);
     scene.add(rimLight);
 }
 
@@ -907,16 +908,65 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
         vec3 baseCol = mix(uBottomColor, uTopColor, grad);
 
         float diff = dot(normalize(vNormal), uLightDir) * 0.5 + 0.5;
-        float shade = mix(0.82, 1.08, pow(diff, 1.15));
+        float shade = mix(0.84, 1.1, pow(diff, 1.12));
 
-        vec3 rim = vec3(1.0, 0.96, 0.92) * pow(1.0 - clamp(abs(vNormal.z), 0.0, 1.0), 2.4) * 0.18;
+        vec3 rim = vec3(1.0, 0.96, 0.92) * pow(1.0 - clamp(abs(vNormal.z), 0.0, 1.0), 2.4) * 0.2;
         gl_FragColor = vec4(baseCol * shade + rim, 1.0);
       }
     `,
     });
 }
 
-// Tripoの元の色・テクスチャ・質感をそのまま活かして読み込む
+// 雲海用のふわふわシェーダー（元画像のクリーム×ほんのりピーチ陰影＋フチ光）
+function createFluffyCloudSeaMaterial() {
+    return new THREE.ShaderMaterial({
+        uniforms: {
+            uTopColor: { value: new THREE.Color(0xfffaf4) },
+            uMidColor: { value: new THREE.Color(0xf6e6de) },
+            uShadowColor: { value: new THREE.Color(0xe6cdc4) },
+            uLightDir: {
+                value: new THREE.Vector3(0.32, 0.88, 0.48).normalize(),
+            },
+        },
+        vertexShader: `
+      varying vec3 vWorldNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - worldPos.xyz);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+        fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uShadowColor;
+      uniform vec3 uLightDir;
+
+      varying vec3 vWorldNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        vec3 n = normalize(vWorldNormal);
+        vec3 v = normalize(vViewDir);
+
+        float ndotl = dot(n, uLightDir) * 0.5 + 0.5;
+        vec3 col = mix(uShadowColor, uMidColor, smoothstep(0.18, 0.62, ndotl));
+        col = mix(col, uTopColor, smoothstep(0.56, 0.95, ndotl));
+
+        // 雲らしい柔らかいフチの逆光（リムライト）
+        float fresnel = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.1);
+        col = mix(col, vec3(1.0, 0.98, 0.95), fresnel * 0.42);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+    });
+}
+
+// Tripoの元の色・テクスチャを活かしつつ、コード側でふんわり明るく持ち上げる
 function loadIslandModel() {
     return new Promise((resolve) => {
         const loader = new GLTFLoader();
@@ -940,7 +990,23 @@ function loadIslandModel() {
 
                 model.traverse((child) => {
                     if (child.isMesh) {
-                        // Tripoの元マテリアル（テクスチャ＆色）をそのまま使う
+                        const mat = child.material;
+                        if (mat) {
+                            // テクスチャを触らずに影を明るく・全体をふんわりさせる
+                            if ("metalness" in mat) mat.metalness = 0.0;
+                            if ("roughness" in mat) mat.roughness = 0.85;
+                            if ("emissive" in mat) {
+                                mat.emissive.setHex(0xfff0e6);
+                                if (mat.map) {
+                                    mat.emissiveMap = mat.map;
+                                }
+                                mat.emissiveIntensity = 0.34;
+                            }
+                            if ("envMapIntensity" in mat) {
+                                mat.envMapIntensity = 0.6;
+                            }
+                            mat.needsUpdate = true;
+                        }
                         child.castShadow = false;
                         child.receiveShadow = false;
                     }
@@ -1001,11 +1067,7 @@ function createDreamFloatingIsland() {
         roughness: 0.68,
         metalness: 0.02,
     });
-    const fluffyWhiteCloudMat = new THREE.MeshStandardMaterial({
-        color: 0xfff8f2,
-        roughness: 0.68,
-        metalness: 0.01,
-    });
+    const fluffyCloudSeaMat = createFluffyCloudSeaMaterial();
 
     const ringConfigs = [
         { r: 14.5, y: -1.8, tiltX: 0.14, tiltZ: -0.08, opacity: 0.68 },
@@ -1183,8 +1245,8 @@ function createDreamFloatingIsland() {
     islandMiniCloudIsland.position.set(14.8, 1.8, 2.2);
     islandGroup.add(islandMiniCloudIsland);
 
-    const miniBaseCloud = createSimplePuffyCloudMesh(fluffyWhiteCloudMat);
-    miniBaseCloud.scale.setScalar(1.4);
+    const miniBaseCloud = createDetailedPuffyCloudMesh(fluffyCloudSeaMat, 0);
+    miniBaseCloud.scale.setScalar(1.35);
     islandMiniCloudIsland.add(miniBaseCloud);
 
     const miniTrunk = new THREE.Mesh(
@@ -1227,31 +1289,39 @@ function createDreamFloatingIsland() {
         });
     }
 
-    const innerSeaCount = 16;
+    // ディテールアップした2層の雲海（大小のバリエーション＋ランダム回転）
+    const innerSeaCount = 18;
     for (let i = 0; i < innerSeaCount; i++) {
-        const ang = (i / innerSeaCount) * Math.PI * 2;
-        const rad = 8.2 + (i % 2) * 2.4;
-        const seaCloud = createSimplePuffyCloudMesh(fluffyWhiteCloudMat);
+        const ang = (i / innerSeaCount) * Math.PI * 2 + (i % 2) * 0.08;
+        const rad = 8.4 + (i % 3) * 1.9;
+        const seaCloud = createDetailedPuffyCloudMesh(fluffyCloudSeaMat, i);
         seaCloud.position.set(
             Math.cos(ang) * rad,
-            -7.2 - (i % 2) * 0.8,
+            -7.1 - (i % 3) * 0.55,
             Math.sin(ang) * rad,
         );
-        seaCloud.scale.setScalar(2.6 + (i % 3) * 0.45);
+        seaCloud.rotation.y = (i * 1.7) % (Math.PI * 2);
+        const s = 2.15 + (i % 3) * 0.42;
+        seaCloud.scale.set(s * 1.12, s * 0.92, s);
         islandGroup.add(seaCloud);
     }
 
-    const outerSeaCount = 22;
+    const outerSeaCount = 26;
     for (let i = 0; i < outerSeaCount; i++) {
-        const ang = (i / outerSeaCount) * Math.PI * 2 + 0.14;
-        const rad = 14.5 + (i % 3) * 3.8;
-        const seaCloud = createSimplePuffyCloudMesh(fluffyWhiteCloudMat);
+        const ang = (i / outerSeaCount) * Math.PI * 2 + 0.12;
+        const rad = 14.8 + (i % 3) * 3.4;
+        const seaCloud = createDetailedPuffyCloudMesh(
+            fluffyCloudSeaMat,
+            i + 10,
+        );
         seaCloud.position.set(
             Math.cos(ang) * rad,
-            -8.8 - (i % 2) * 1.2,
+            -8.5 - (i % 3) * 0.7,
             Math.sin(ang) * rad,
         );
-        seaCloud.scale.setScalar(3.1 + (i % 3) * 0.55);
+        seaCloud.rotation.y = (i * 2.3) % (Math.PI * 2);
+        const s = 2.6 + (i % 4) * 0.38;
+        seaCloud.scale.set(s * 1.15, s * 0.9, s);
         islandGroup.add(seaCloud);
     }
 
@@ -1273,21 +1343,29 @@ function createDreamFloatingIsland() {
     islandGroup.add(islandCastleLight);
 }
 
-function createSimplePuffyCloudMesh(material) {
+// 大小のモコモコを組み合わせた滑らかな雲メッシュ
+function createDetailedPuffyCloudMesh(material, variantIndex = 0) {
     const group = new THREE.Group();
+    const sphereGeo = new THREE.SphereGeometry(1, 24, 20);
     const puffs = [
-        { x: 0, y: 0.25, z: 0, r: 1.05 },
-        { x: -0.82, y: -0.05, z: 0.1, r: 0.78 },
-        { x: 0.85, y: -0.05, z: -0.08, r: 0.78 },
-        { x: -0.35, y: -0.1, z: 0.62, r: 0.7 },
-        { x: 0.4, y: -0.08, z: -0.58, r: 0.7 },
+        { x: 0, y: 0.32, z: 0, r: 0.98 },
+        { x: -0.78, y: 0.04, z: 0.14, r: 0.72 },
+        { x: 0.82, y: 0.02, z: -0.1, r: 0.76 },
+        { x: -0.32, y: 0.08, z: 0.62, r: 0.64 },
+        { x: 0.42, y: 0.06, z: -0.58, r: 0.66 },
+        // 上とフチに小さいモコモコを足してディテール感を出す
+        { x: -0.44, y: 0.46, z: -0.26, r: 0.52 },
+        { x: 0.48, y: 0.38, z: 0.34, r: 0.48 },
+        { x: -1.16, y: -0.14, z: -0.12, r: 0.46 },
+        { x: 1.18, y: -0.12, z: 0.18, r: 0.44 },
     ];
-    for (const p of puffs) {
-        const mesh = new THREE.Mesh(
-            new THREE.SphereGeometry(p.r, 16, 14),
-            material,
-        );
-        mesh.position.set(p.x, p.y, p.z);
+    for (let i = 0; i < puffs.length; i++) {
+        const p = puffs[i];
+        const wobble = Math.sin((variantIndex + i) * 2.1) * 0.06;
+        const mesh = new THREE.Mesh(sphereGeo, material);
+        mesh.position.set(p.x, p.y + wobble * 0.5, p.z);
+        const r = p.r + wobble;
+        mesh.scale.set(r * 1.05, r * 0.86, r);
         group.add(mesh);
     }
     return group;
