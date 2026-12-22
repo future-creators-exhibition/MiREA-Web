@@ -259,7 +259,7 @@ async function init() {
     controls.minPolarAngle = Math.PI * 0.15;
     controls.minDistance = 24;
     controls.maxDistance = 155;
-    controls.target.set(0, 1.0, 0);
+    controls.target.set(0, 1.5, 0);
 
     controls.touches = {
         ONE: THREE.TOUCH.PAN,
@@ -277,8 +277,8 @@ async function init() {
         loadSavedBoxState();
         appEl.classList.remove("is-monitor-mode");
         controls.enabled = true;
-        // 少し離して俯瞰気味の初期視点
-        camera.position.set(22, 26, 72);
+        // 浮島の正面・斜め上からちょうど良い距離で見下ろす初期視点
+        camera.position.set(0, 17, 50);
         setupExploreUI();
         setupBoxSheetSwipeToClose();
         setupYumetTouchInteraction(renderer.domElement);
@@ -1242,8 +1242,7 @@ function createDreamFloatingIsland() {
     islandMiniCloudIsland.position.set(14.8, 1.8, 2.2);
     islandGroup.add(islandMiniCloudIsland);
 
-    const miniBaseCloud = createSmoothFlatCloudMesh(fluffyCloudSeaMat);
-    miniBaseCloud.scale.set(1.25, 0.9, 1.15);
+    const miniBaseCloud = createMiniPuffCluster(fluffyCloudSeaMat);
     islandMiniCloudIsland.add(miniBaseCloud);
 
     const miniTrunk = new THREE.Mesh(
@@ -1286,38 +1285,8 @@ function createDreamFloatingIsland() {
         });
     }
 
-    // 浮島の底をふわっと包む、横長で自然な2層の雲海
-    const innerSeaCount = 12;
-    for (let i = 0; i < innerSeaCount; i++) {
-        const ang = (i / innerSeaCount) * Math.PI * 2;
-        const rad = 9.0 + (i % 2) * 1.4;
-        const seaCloud = createSmoothFlatCloudMesh(fluffyCloudSeaMat);
-        seaCloud.position.set(
-            Math.cos(ang) * rad,
-            -6.2 - (i % 2) * 0.45,
-            Math.sin(ang) * rad,
-        );
-        seaCloud.rotation.y = ang + Math.PI / 2;
-        const s = 3.2 + (i % 2) * 0.55;
-        seaCloud.scale.set(s * 1.25, s * 0.58, s * 1.05);
-        islandGroup.add(seaCloud);
-    }
-
-    const outerSeaCount = 16;
-    for (let i = 0; i < outerSeaCount; i++) {
-        const ang = (i / outerSeaCount) * Math.PI * 2 + 0.2;
-        const rad = 16.5 + (i % 2) * 2.2;
-        const seaCloud = createSmoothFlatCloudMesh(fluffyCloudSeaMat);
-        seaCloud.position.set(
-            Math.cos(ang) * rad,
-            -7.5 - (i % 2) * 0.55,
-            Math.sin(ang) * rad,
-        );
-        seaCloud.rotation.y = ang + Math.PI / 2;
-        const s = 3.9 + (i % 3) * 0.5;
-        seaCloud.scale.set(s * 1.35, s * 0.55, s * 1.1);
-        islandGroup.add(seaCloud);
-    }
+    // 浮島の底をふわっと支える、尖りのない滑らかな雲海
+    islandGroup.add(createSmoothCloudSea(fluffyCloudSeaMat));
 
     const beamGeo = new THREE.CylinderGeometry(3.8, 1.8, 18, 32, 1, true);
     const beamMat = new THREE.MeshBasicMaterial({
@@ -1337,24 +1306,67 @@ function createDreamFloatingIsland() {
     islandGroup.add(islandCastleLight);
 }
 
-// ぶどうっぽくならない、横長でフラット気味な自然な雲メッシュ
-function createSmoothFlatCloudMesh(material) {
+function createMiniPuffCluster(material) {
     const group = new THREE.Group();
-    const sphereGeo = new THREE.SphereGeometry(1, 24, 18);
+    const geo = new THREE.SphereGeometry(1, 24, 18);
     const puffs = [
-        { x: 0, y: 0.16, z: 0, sx: 1.45, sy: 0.78, sz: 1.05 },
-        { x: -1.15, y: 0.0, z: 0.08, sx: 1.12, sy: 0.68, sz: 0.92 },
-        { x: 1.18, y: -0.02, z: -0.06, sx: 1.15, sy: 0.66, sz: 0.9 },
-        { x: -0.52, y: 0.05, z: 0.52, sx: 0.95, sy: 0.58, sz: 0.78 },
-        { x: 0.58, y: 0.04, z: -0.48, sx: 0.92, sy: 0.56, sz: 0.76 },
+        { x: 0, y: 0.2, z: 0, r: 1.05 },
+        { x: -0.9, y: -0.05, z: 0.1, r: 0.78 },
+        { x: 0.9, y: -0.05, z: -0.1, r: 0.8 },
     ];
     for (const p of puffs) {
-        const mesh = new THREE.Mesh(sphereGeo, material);
-        mesh.position.set(p.x, p.y, p.z);
-        mesh.scale.set(p.sx, p.sy, p.sz);
-        group.add(mesh);
+        const m = new THREE.Mesh(geo, material);
+        m.position.set(p.x, p.y, p.z);
+        m.scale.set(p.r * 1.1, p.r * 0.85, p.r);
+        group.add(m);
     }
     return group;
+}
+
+// 丸みのある球体を3層でぎっしり重ねて作る、皿っぽくならない雲海
+function createSmoothCloudSea(material) {
+    const seaGroup = new THREE.Group();
+    const sphereGeo = new THREE.SphereGeometry(1, 28, 22);
+
+    // 1. 中央のベース（浮島の底を塞ぐ）
+    const core = new THREE.Mesh(sphereGeo, material);
+    core.position.set(0, -7.8, 0);
+    core.scale.set(11.5, 4.6, 11.5);
+    seaGroup.add(core);
+
+    // 2. 内側のフチを丸く包む層
+    const innerCount = 12;
+    for (let i = 0; i < innerCount; i++) {
+        const ang = (i / innerCount) * Math.PI * 2;
+        const rad = 8.8 + Math.sin(i * 2.1) * 1.4;
+        const r = 4.6 + Math.cos(i * 1.7) * 0.8;
+        const m = new THREE.Mesh(sphereGeo, material);
+        m.position.set(
+            Math.cos(ang) * rad,
+            -6.8 + Math.sin(i * 3.1) * 0.65,
+            Math.sin(ang) * rad,
+        );
+        m.scale.set(r * 1.08, r * 0.76, r * 1.08);
+        seaGroup.add(m);
+    }
+
+    // 3. 外側へふわっと広がるモコモコ層
+    const outerCount = 16;
+    for (let i = 0; i < outerCount; i++) {
+        const ang = (i / outerCount) * Math.PI * 2 + 0.18;
+        const rad = 14.2 + Math.cos(i * 2.3) * 2.2;
+        const r = 5.4 + Math.sin(i * 1.9) * 1.1;
+        const m = new THREE.Mesh(sphereGeo, material);
+        m.position.set(
+            Math.cos(ang) * rad,
+            -7.9 + Math.cos(i * 2.7) * 0.85,
+            Math.sin(ang) * rad,
+        );
+        m.scale.set(r * 1.12, r * 0.72, r * 1.12);
+        seaGroup.add(m);
+    }
+
+    return seaGroup;
 }
 
 function createConnectionLinesObject() {
@@ -2195,8 +2207,8 @@ function switchExploreTab(tabName) {
         };
         controls.minDistance = 24;
         controls.maxDistance = 155;
-        controls.target.set(0, 1.0, 0);
-        camera.position.set(22, 26, 72);
+        controls.target.set(0, 1.5, 0);
+        camera.position.set(0, 17, 50);
         clampCameraInsideDome();
     } else {
         appEl.classList.remove("is-tab-mirea");
@@ -2687,13 +2699,13 @@ function animate() {
             clampCameraInsideDome();
         }
     } else {
-        // モニターモードも少し離して俯瞰気味の視点
+        // 浮島の正面・斜め上からちょうど良い距離で見下ろす自動カメラ
         camera.position.set(
-            Math.sin(elapsed * 0.16) * 8.0,
-            22.0 + Math.cos(elapsed * 0.22) * 1.8,
-            68.0,
+            Math.sin(elapsed * 0.16) * 5.0,
+            16.0 + Math.cos(elapsed * 0.22) * 1.2,
+            48.0,
         );
-        camera.lookAt(0, 1.0, 0);
+        camera.lookAt(0, 1.5, 0);
     }
 
     renderer.render(scene, camera);
