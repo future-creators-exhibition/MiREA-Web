@@ -42,6 +42,8 @@ const db = getFirestore(firebaseApp);
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
 const ISLAND_MODEL_PATH = "assets/models/island.glb";
 const ISLAND_TARGET_SIZE = 26.0;
+// 塔の入り口を正面に向けるための角度調整（ラジアン）
+const ISLAND_MODEL_ROTATION_Y = -0.38;
 
 const CLOUD_BASE_SIZE = 5.0;
 const WORLD_MAX_RADIUS = 165;
@@ -69,7 +71,7 @@ let gridDomeGroup, innerGridLines, outerGridLines;
 
 let islandGroup,
     islandOrbitGroup,
-    islandBeamMesh,
+    islandAuraSprite,
     islandCastleLight,
     islandModelContainer;
 let islandOrbitingPlanets = [];
@@ -277,7 +279,6 @@ async function init() {
         loadSavedBoxState();
         appEl.classList.remove("is-monitor-mode");
         controls.enabled = true;
-        // 浮島の正面・斜め上からちょうど良い距離で見下ろす初期視点
         camera.position.set(0, 17, 50);
         setupExploreUI();
         setupBoxSheetSwipeToClose();
@@ -917,7 +918,6 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
     });
 }
 
-// 雲海用のふわふわシェーダー
 function createFluffyCloudSeaMaterial() {
     return new THREE.ShaderMaterial({
         uniforms: {
@@ -963,6 +963,37 @@ function createFluffyCloudSeaMaterial() {
       }
     `,
     });
+}
+
+// 城のあたりからポワッと広がる、世界観に馴染む柔らかい光のベール
+function createSoftCastleAuraSprite() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+
+    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grad.addColorStop(0, "rgba(255, 250, 244, 0.92)");
+    grad.addColorStop(0.32, "rgba(255, 224, 214, 0.55)");
+    grad.addColorStop(0.65, "rgba(244, 214, 232, 0.2)");
+    grad.addColorStop(1, "rgba(255, 244, 238, 0.0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+            map: texture,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+        }),
+    );
+    sprite.scale.set(16, 16, 1);
+    sprite.position.set(0.4, 7.2, 0.6);
+    sprite.renderOrder = 5;
+    return sprite;
 }
 
 function loadIslandModel() {
@@ -1031,6 +1062,7 @@ function createDreamFloatingIsland() {
     scene.add(islandGroup);
 
     islandModelContainer = new THREE.Group();
+    islandModelContainer.rotation.y = ISLAND_MODEL_ROTATION_Y;
     islandGroup.add(islandModelContainer);
 
     islandOrbitGroup = new THREE.Group();
@@ -1285,24 +1317,14 @@ function createDreamFloatingIsland() {
         });
     }
 
-    // 浮島の底をふわっと支える、尖りのない滑らかな雲海
     islandGroup.add(createSmoothCloudSea(fluffyCloudSeaMat));
 
-    const beamGeo = new THREE.CylinderGeometry(3.8, 1.8, 18, 32, 1, true);
-    const beamMat = new THREE.MeshBasicMaterial({
-        color: 0xfff5ec,
-        transparent: true,
-        opacity: 0.0,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-    });
-    islandBeamMesh = new THREE.Mesh(beamGeo, beamMat);
-    islandBeamMesh.position.set(0.6, 12.5, -0.4);
-    islandGroup.add(islandBeamMesh);
+    // アップロード時にふわっと灯る優しい光のオーラ
+    islandAuraSprite = createSoftCastleAuraSprite();
+    islandGroup.add(islandAuraSprite);
 
-    islandCastleLight = new THREE.PointLight(0xffdfc8, 0, 32);
-    islandCastleLight.position.set(0.6, 9.5, 2.0);
+    islandCastleLight = new THREE.PointLight(0xffead8, 0, 26);
+    islandCastleLight.position.set(0.4, 7.5, 2.5);
     islandGroup.add(islandCastleLight);
 }
 
@@ -1323,18 +1345,15 @@ function createMiniPuffCluster(material) {
     return group;
 }
 
-// 丸みのある球体を3層でぎっしり重ねて作る、皿っぽくならない雲海
 function createSmoothCloudSea(material) {
     const seaGroup = new THREE.Group();
     const sphereGeo = new THREE.SphereGeometry(1, 28, 22);
 
-    // 1. 中央のベース（浮島の底を塞ぐ）
     const core = new THREE.Mesh(sphereGeo, material);
     core.position.set(0, -7.8, 0);
     core.scale.set(11.5, 4.6, 11.5);
     seaGroup.add(core);
 
-    // 2. 内側のフチを丸く包む層
     const innerCount = 12;
     for (let i = 0; i < innerCount; i++) {
         const ang = (i / innerCount) * Math.PI * 2;
@@ -1350,7 +1369,6 @@ function createSmoothCloudSea(material) {
         seaGroup.add(m);
     }
 
-    // 3. 外側へふわっと広がるモコモコ層
     const outerCount = 16;
     for (let i = 0; i < outerCount; i++) {
         const ang = (i / outerCount) * Math.PI * 2 + 0.18;
@@ -1906,7 +1924,7 @@ function spawnCloudFromIslandCastle(
     dreamMeta = null,
     isMine = false,
 ) {
-    islandSpawnKeepTimer = 3.4;
+    islandSpawnKeepTimer = 2.8;
 
     const palette = dreamMeta
         ? dreamMeta.paletteHex
@@ -1915,7 +1933,7 @@ function spawnCloudFromIslandCastle(
         createColoredCloudInstance(tintHexColor, isMine, palette);
 
     const islandBaseY = islandGroup ? islandGroup.position.y : 0;
-    wrapper.position.set(0.6, islandBaseY + 7.5, -0.4);
+    wrapper.position.set(0.4, islandBaseY + 7.2, 0.2);
     wrapper.scale.setScalar(0.24);
     wrapper.visible = isMine || activeTab === "mirea";
     scene.add(wrapper);
@@ -2633,6 +2651,9 @@ function animate() {
 
     if (islandSparklePoints) {
         islandSparklePoints.rotation.y = elapsed * 0.25;
+        // 夢の誕生時に星屑が少しだけ大きく・明るく瞬く
+        islandSparklePoints.material.size =
+            0.52 + islandSpawnGlowProgress * 0.24;
     }
 
     if (islandBalloonGroup) {
@@ -2663,24 +2684,24 @@ function animate() {
         islandSpawnGlowProgress = THREE.MathUtils.lerp(
             islandSpawnGlowProgress,
             1,
-            0.09,
+            0.05,
         );
     } else {
         islandSpawnGlowProgress = THREE.MathUtils.lerp(
             islandSpawnGlowProgress,
             0,
-            0.05,
+            0.035,
         );
     }
 
-    if (islandBeamMesh && islandCastleLight) {
-        islandBeamMesh.material.opacity = islandSpawnGlowProgress * 0.52;
-        islandBeamMesh.scale.set(
-            0.7 + islandSpawnGlowProgress * 0.3,
-            1,
-            0.7 + islandSpawnGlowProgress * 0.3,
-        );
-        islandCastleLight.intensity = islandSpawnGlowProgress * 5.5;
+    if (islandAuraSprite && islandCastleLight) {
+        islandAuraSprite.material.opacity = islandSpawnGlowProgress * 0.65;
+        const auraScale =
+            14 +
+            islandSpawnGlowProgress * 7 +
+            Math.sin(elapsed * 2.4) * 1.2 * islandSpawnGlowProgress;
+        islandAuraSprite.scale.set(auraScale, auraScale, 1);
+        islandCastleLight.intensity = islandSpawnGlowProgress * 1.6;
     }
 
     for (const c of dreamClusters) {
@@ -2699,7 +2720,6 @@ function animate() {
             clampCameraInsideDome();
         }
     } else {
-        // 浮島の正面・斜め上からちょうど良い距離で見下ろす自動カメラ
         camera.position.set(
             Math.sin(elapsed * 0.16) * 5.0,
             16.0 + Math.cos(elapsed * 0.22) * 1.2,
@@ -2736,8 +2756,8 @@ function updateCloudAvatars(delta, elapsed) {
             const t = Math.min(a.emergeProgress, 1);
 
             const islandY = islandGroup ? islandGroup.position.y : -1.5;
-            const startPos = new THREE.Vector3(0.6, islandY + 7.5, -0.4);
-            const apexPos = new THREE.Vector3(0.6, islandY + 17.5, -0.4);
+            const startPos = new THREE.Vector3(0.4, islandY + 7.2, 0.2);
+            const apexPos = new THREE.Vector3(0.4, islandY + 17.0, 0.2);
 
             if (t < 0.45) {
                 const subT = t / 0.45;
