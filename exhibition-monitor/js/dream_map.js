@@ -81,6 +81,10 @@ let islandSparklePoints = null;
 let islandSpawnGlowProgress = 0;
 let islandSpawnKeepTimer = 0;
 
+let sharedCloudSeaMat = null;
+let sharedCloudPuffTex = null;
+let mireaClusterCloudsGroup = null;
+
 let baseCloudTemplate = null;
 let cloudAvatars = [];
 let myCloudAvatar = null;
@@ -314,6 +318,7 @@ async function init() {
 
     createYumetDistantClouds();
     initDreamClusters();
+    createMireaClusterClouds();
     spawnInitialClouds();
 
     await initFirebaseSync();
@@ -1042,7 +1047,7 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
     });
 }
 
-// 縁を強くブラーした柔らかい雲パフ用テクスチャ
+// 程よいブラーで立体感と柔らかさを両立した雲パフ用テクスチャ
 function createBlurredCloudPuffTexture() {
     const size = 256;
     const canvas = document.createElement("canvas");
@@ -1054,9 +1059,9 @@ function createBlurredCloudPuffTexture() {
 
     const drawSoftBlob = (cx, cy, r, alpha) => {
         const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-        grad.addColorStop(0.0, `rgba(255, 252, 248, ${alpha})`);
-        grad.addColorStop(0.32, `rgba(255, 246, 240, ${alpha * 0.72})`);
-        grad.addColorStop(0.65, `rgba(252, 238, 232, ${alpha * 0.26})`);
+        grad.addColorStop(0.0, `rgba(255, 253, 250, ${alpha})`);
+        grad.addColorStop(0.45, `rgba(255, 248, 242, ${alpha * 0.82})`);
+        grad.addColorStop(0.76, `rgba(250, 236, 230, ${alpha * 0.35})`);
         grad.addColorStop(1.0, "rgba(255, 248, 244, 0.0)");
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -1064,10 +1069,10 @@ function createBlurredCloudPuffTexture() {
         ctx.fill();
     };
 
-    drawSoftBlob(size * 0.5, size * 0.52, size * 0.44, 0.65);
-    drawSoftBlob(size * 0.36, size * 0.56, size * 0.3, 0.45);
-    drawSoftBlob(size * 0.64, size * 0.54, size * 0.32, 0.45);
-    drawSoftBlob(size * 0.5, size * 0.4, size * 0.28, 0.4);
+    drawSoftBlob(size * 0.5, size * 0.52, size * 0.41, 0.72);
+    drawSoftBlob(size * 0.36, size * 0.55, size * 0.28, 0.54);
+    drawSoftBlob(size * 0.64, size * 0.53, size * 0.3, 0.54);
+    drawSoftBlob(size * 0.5, size * 0.4, size * 0.26, 0.48);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -1078,8 +1083,8 @@ function createFluffyCloudSeaMaterial() {
     return new THREE.ShaderMaterial({
         uniforms: {
             uTopColor: { value: new THREE.Color(0xfffdfa) },
-            uMidColor: { value: new THREE.Color(0xfaefe8) },
-            uShadowColor: { value: new THREE.Color(0xf2e3db) },
+            uMidColor: { value: new THREE.Color(0xf9ede6) },
+            uShadowColor: { value: new THREE.Color(0xecd8ce) },
             uLightDir: {
                 value: new THREE.Vector3(0.28, 0.92, 0.42).normalize(),
             },
@@ -1111,15 +1116,15 @@ function createFluffyCloudSeaMaterial() {
         vec3 v = normalize(vViewDir);
 
         float ndotl = dot(n, uLightDir) * 0.5 + 0.5;
-        vec3 col = mix(uShadowColor, uMidColor, smoothstep(0.15, 0.65, ndotl));
-        col = mix(col, uTopColor, smoothstep(0.55, 0.98, ndotl));
+        vec3 col = mix(uShadowColor, uMidColor, smoothstep(0.18, 0.62, ndotl));
+        col = mix(col, uTopColor, smoothstep(0.54, 0.96, ndotl));
 
         float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
-        // 縁に向かって急激に透明化させてハードエッジを消す
-        float edgeFade = pow(smoothstep(0.0, 0.85, ndotv), 1.6);
-        col = mix(vec3(1.0, 0.99, 0.98), col, edgeFade);
+        // ぼかしすぎず縁だけふんわり溶かす
+        float edgeFade = pow(smoothstep(0.0, 0.58, ndotv), 1.15);
+        col = mix(vec3(1.0, 0.98, 0.96), col, edgeFade);
 
-        gl_FragColor = vec4(col, edgeFade * 0.52);
+        gl_FragColor = vec4(col, edgeFade * 0.82);
       }
     `,
     });
@@ -1255,7 +1260,9 @@ function createDreamFloatingIsland() {
         roughness: 0.68,
         metalness: 0.02,
     });
-    const fluffyCloudSeaMat = createFluffyCloudSeaMaterial();
+
+    sharedCloudSeaMat = createFluffyCloudSeaMaterial();
+    sharedCloudPuffTex = createBlurredCloudPuffTexture();
 
     const ringConfigs = [
         { r: 14.5, y: -1.8, tiltX: 0.14, tiltZ: -0.08, opacity: 0.68 },
@@ -1434,7 +1441,7 @@ function createDreamFloatingIsland() {
     islandMiniCloudIsland.position.set(14.8, 1.8, 2.2);
     islandGroup.add(islandMiniCloudIsland);
 
-    const miniBaseCloud = createMiniPuffCluster(fluffyCloudSeaMat);
+    const miniBaseCloud = createMiniPuffCluster(sharedCloudSeaMat);
     islandMiniCloudIsland.add(miniBaseCloud);
 
     const miniTrunk = new THREE.Mesh(
@@ -1477,7 +1484,7 @@ function createDreamFloatingIsland() {
         });
     }
 
-    islandGroup.add(createSmoothCloudSea(fluffyCloudSeaMat));
+    islandGroup.add(createSmoothCloudSea(sharedCloudSeaMat));
 
     islandAuraSprite = createSoftCastleAuraSprite();
     islandGroup.add(islandAuraSprite);
@@ -1508,10 +1515,9 @@ function createSmoothCloudSea(material) {
     const seaGroup = new THREE.Group();
     const sphereGeo = new THREE.SphereGeometry(1, 24, 18);
 
-    // 芯になる柔らかいボリューム（edgeFade強めで輪郭をぼかす）
     const core = new THREE.Mesh(sphereGeo, material);
     core.position.set(0, -7.2, 0);
-    core.scale.set(12.5, 3.6, 12.5);
+    core.scale.set(12.8, 3.8, 12.8);
     seaGroup.add(core);
 
     let seed = 42;
@@ -1525,21 +1531,21 @@ function createSmoothCloudSea(material) {
             count: 20,
             minRad: 5.0,
             maxRad: 11.2,
-            minR: 3.2,
-            maxR: 5.2,
+            minR: 3.4,
+            maxR: 5.4,
             baseY: -6.4,
-            yVar: 1.2,
-            squashY: 0.65,
+            yVar: 1.1,
+            squashY: 0.68,
         },
         {
             count: 24,
             minRad: 10.2,
             maxRad: 16.0,
-            minR: 3.0,
-            maxR: 5.4,
+            minR: 3.2,
+            maxR: 5.5,
             baseY: -7.2,
-            yVar: 1.6,
-            squashY: 0.62,
+            yVar: 1.5,
+            squashY: 0.65,
         },
     ];
 
@@ -1562,21 +1568,19 @@ function createSmoothCloudSea(material) {
         }
     }
 
-    // 縁にブラーをかけた雲パフスプライトを大量に重ねて境界線を溶かす
-    const puffTexture = createBlurredCloudPuffTexture();
-    const puffSpriteCount = 65;
-
+    // 控えめな枚数・透明度で輪郭だけふんわり馴染ませる
+    const puffSpriteCount = 34;
     for (let i = 0; i < puffSpriteCount; i++) {
         const ang = pseudoRandom() * Math.PI * 2;
-        const rad = Math.pow(pseudoRandom(), 0.72) * 19.5;
-        const y = -6.0 + (pseudoRandom() - 0.5) * 5.2;
-        const spriteSize = 9.5 + pseudoRandom() * 11.5;
+        const rad = Math.pow(pseudoRandom(), 0.72) * 18.0;
+        const y = -6.2 + (pseudoRandom() - 0.5) * 4.2;
+        const spriteSize = 8.5 + pseudoRandom() * 8.5;
 
         const mat = new THREE.SpriteMaterial({
-            map: puffTexture,
+            map: sharedCloudPuffTex,
             color: i % 3 === 0 ? 0xfff8f5 : 0xfffdfa,
             transparent: true,
-            opacity: 0.42 + pseudoRandom() * 0.32,
+            opacity: 0.28 + pseudoRandom() * 0.2,
             depthWrite: false,
         });
         const sprite = new THREE.Sprite(mat);
@@ -1587,6 +1591,84 @@ function createSmoothCloudSea(material) {
     }
 
     return seaGroup;
+}
+
+// ミレアの世界に点在する「yumetが交流する雲の足場」を作成
+function createFloatingCloudPlatform(scaleMult = 1.0, seedOffset = 1) {
+    const group = new THREE.Group();
+    const sphereGeo = new THREE.SphereGeometry(1, 20, 16);
+
+    let seed = 100 + seedOffset * 73;
+    const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+    };
+
+    const puffs = [
+        { x: 0, y: 0, z: 0, sx: 6.2, sy: 2.3, sz: 5.8 },
+        { x: -4.2, y: -0.4, z: 1.4, sx: 4.5, sy: 1.9, sz: 4.2 },
+        { x: 4.4, y: -0.3, z: -1.0, sx: 4.8, sy: 2.0, sz: 4.4 },
+        { x: -1.8, y: -0.5, z: -3.5, sx: 4.0, sy: 1.8, sz: 3.8 },
+        { x: 2.2, y: -0.5, z: 3.2, sx: 4.2, sy: 1.8, sz: 4.0 },
+    ];
+
+    for (const p of puffs) {
+        const m = new THREE.Mesh(sphereGeo, sharedCloudSeaMat);
+        m.position.set(p.x * scaleMult, p.y * scaleMult, p.z * scaleMult);
+        m.scale.set(
+            p.sx * scaleMult * (0.9 + rand() * 0.25),
+            p.sy * scaleMult * (0.9 + rand() * 0.2),
+            p.sz * scaleMult * (0.9 + rand() * 0.25),
+        );
+        m.renderOrder = 1;
+        group.add(m);
+    }
+
+    // 輪郭を柔らかく馴染ませるスプライトを数枚だけ添える
+    for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + rand() * 0.5;
+        const rad = (2.8 + rand() * 3.8) * scaleMult;
+        const mat = new THREE.SpriteMaterial({
+            map: sharedCloudPuffTex,
+            color: i % 2 === 0 ? 0xfffdfa : 0xfff7f4,
+            transparent: true,
+            opacity: 0.26 + rand() * 0.16,
+            depthWrite: false,
+        });
+        const sp = new THREE.Sprite(mat);
+        sp.position.set(
+            Math.cos(ang) * rad,
+            (rand() - 0.5) * 1.4 * scaleMult,
+            Math.sin(ang) * rad,
+        );
+        const sSize = (8.0 + rand() * 4.5) * scaleMult;
+        sp.scale.set(sSize * 1.25, sSize * 0.78, 1);
+        sp.renderOrder = 2;
+        group.add(sp);
+    }
+
+    return group;
+}
+
+function createMireaClusterClouds() {
+    if (!sharedCloudSeaMat) sharedCloudSeaMat = createFluffyCloudSeaMaterial();
+    if (!sharedCloudPuffTex)
+        sharedCloudPuffTex = createBlurredCloudPuffTexture();
+
+    mireaClusterCloudsGroup = new THREE.Group();
+    mireaClusterCloudsGroup.visible = activeTab === "mirea";
+    scene.add(mireaClusterCloudsGroup);
+
+    for (let i = 0; i < dreamClusters.length; i++) {
+        const c = dreamClusters[i];
+        const scaleMult = 0.85 + (i % 4) * 0.16;
+        const cloudMesh = createFloatingCloudPlatform(scaleMult, i + 1);
+        cloudMesh.position.set(c.x, c.y - 3.6, c.z);
+        cloudMesh.rotation.y = Math.random() * Math.PI * 2;
+        mireaClusterCloudsGroup.add(cloudMesh);
+        c.cloudMesh = cloudMesh;
+        c.cloudBobOffset = Math.random() * Math.PI * 2;
+    }
 }
 
 function createConnectionLinesObject() {
@@ -2016,6 +2098,8 @@ function initDreamClusters() {
             orbitRadius: dist,
             orbitSpeed:
                 (Math.random() > 0.5 ? 1 : -1) * (0.6 / Math.max(dist, 20)),
+            cloudMesh: null,
+            cloudBobOffset: 0,
         });
     }
 }
@@ -2037,10 +2121,10 @@ function spawnInitialClouds() {
         const cluster = dreamClusters[clusterIdx];
 
         const localAngle = Math.random() * Math.PI * 2;
-        const localDist = 4.0 + Math.random() * 12.0;
+        const localDist = 2.0 + Math.random() * 6.5;
         const posX = cluster.x + Math.cos(localAngle) * localDist;
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
-        const posY = cluster.y + (Math.random() - 0.5) * 4.5;
+        const posY = cluster.y + (Math.random() - 0.25) * 2.2;
 
         const { wrapper, bubbleSprite, myRing, youBadge, eyePivots } =
             createColoredCloudInstance(pal[0], false, pal);
@@ -2078,10 +2162,10 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
         : Math.floor(Math.random() * dreamClusters.length);
     const cluster = dreamClusters[clusterIdx];
     const localAngle = Math.random() * Math.PI * 2;
-    const localDist = 4.0 + Math.random() * 8.0;
+    const localDist = 2.0 + Math.random() * 5.5;
     const posX = cluster.x + Math.cos(localAngle) * localDist;
     const posZ = cluster.z + Math.sin(localAngle) * localDist;
-    const posY = cluster.y + (Math.random() - 0.5) * 3.0;
+    const posY = cluster.y + (Math.random() - 0.25) * 2.0;
 
     const { wrapper, bubbleSprite, myRing, youBadge, eyePivots } =
         createColoredCloudInstance(
@@ -2143,14 +2227,11 @@ function spawnCloudFromIslandCastle(
     const targetClusterIdx = isMine
         ? 0
         : Math.floor(Math.random() * dreamClusters.length);
-    const spreadAngle = (Math.random() - 0.5) * Math.PI * 1.4;
-    const targetDist = 28 + Math.random() * 18;
-    const targetHeight = -2.0 + (Math.random() - 0.35) * 10.0;
-
+    const targetCluster = dreamClusters[targetClusterIdx];
     const targetPos = new THREE.Vector3(
-        Math.sin(spreadAngle) * targetDist,
-        targetHeight,
-        Math.cos(spreadAngle) * targetDist,
+        targetCluster.x + (Math.random() - 0.5) * 6.0,
+        targetCluster.y,
+        targetCluster.z + (Math.random() - 0.5) * 6.0,
     );
 
     const avatarObj = {
@@ -2170,10 +2251,10 @@ function spawnCloudFromIslandCastle(
         vx: 0,
         vy: 0,
         vz: 0,
-        wanderAngle: spreadAngle,
+        wanderAngle: Math.random() * Math.PI * 2,
         bobOffset: Math.random() * Math.PI * 2,
         blinkOffset: Math.random() * 4.0,
-        baseY: targetHeight,
+        baseY: targetCluster.y,
         chatTimer: 0,
         chatPartner: null,
     };
@@ -2344,6 +2425,9 @@ function setupExploreUI() {
 function applyYumetFocusVisibility(isYumetTab) {
     if (islandGroup) {
         islandGroup.visible = !isYumetTab;
+    }
+    if (mireaClusterCloudsGroup) {
+        mireaClusterCloudsGroup.visible = !isYumetTab;
     }
     if (connectionLinesMesh) {
         connectionLinesMesh.visible = !isYumetTab;
@@ -2921,10 +3005,18 @@ function animate() {
         islandCastleLight.intensity = islandSpawnGlowProgress * 1.6;
     }
 
+    // クラスターとその下にある雲の足場を一緒にゆっくり公転させる
     for (const c of dreamClusters) {
         c.orbitAngle += c.orbitSpeed * delta;
         c.x = Math.cos(c.orbitAngle) * c.orbitRadius;
         c.z = Math.sin(c.orbitAngle) * c.orbitRadius;
+        if (c.cloudMesh) {
+            c.cloudMesh.position.set(
+                c.x,
+                c.y - 3.6 + Math.sin(elapsed * 0.7 + c.cloudBobOffset) * 0.45,
+                c.z,
+            );
+        }
     }
 
     updateCloudAvatars(delta, elapsed);
@@ -3055,16 +3147,17 @@ function updateCloudAvatars(delta, elapsed) {
         a.vx += Math.cos(a.wanderAngle) * 0.0022;
         a.vz += Math.sin(a.wanderAngle) * 0.0022;
 
+        // 雲の足場の上に集まりやすいように少し引力範囲をタイトに調整
         const dxCluster = myCluster.x - a.mesh.position.x;
         const dzCluster = myCluster.z - a.mesh.position.z;
         const distClusterSq = dxCluster * dxCluster + dzCluster * dzCluster;
-        if (distClusterSq > 56.25) {
+        if (distClusterSq > 36.0) {
             const invDist = 1 / Math.sqrt(distClusterSq);
-            a.vx += dxCluster * invDist * 0.0042;
-            a.vz += dzCluster * invDist * 0.0042;
+            a.vx += dxCluster * invDist * 0.0046;
+            a.vz += dzCluster * invDist * 0.0046;
         }
 
-        a.baseY = THREE.MathUtils.lerp(a.baseY, myCluster.y, 0.01);
+        a.baseY = THREE.MathUtils.lerp(a.baseY, myCluster.y, 0.015);
 
         const distIslandSq =
             a.mesh.position.x * a.mesh.position.x +
@@ -3100,7 +3193,7 @@ function updateCloudAvatars(delta, elapsed) {
                     }
 
                     const involvesMine = a.isMine || b.isMine;
-                    const chatChance = involvesMine ? 0.045 : 0.008;
+                    const chatChance = involvesMine ? 0.045 : 0.01;
 
                     if (
                         a.chatTimer <= 0 &&
