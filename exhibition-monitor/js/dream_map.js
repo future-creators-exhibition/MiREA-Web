@@ -3099,31 +3099,29 @@ function updateCloudAvatars(delta, elapsed) {
         updateEyeBlink(a, elapsed);
 
         if (a.state === "ISLAND_ASCEND") {
-            // 射出スピードを少しゆっくりに調整
-            a.emergeProgress += delta * 0.22;
+            // 全体スピードを少し落として、横移動にたっぷり時間を使う
+            a.emergeProgress += delta * 0.15;
             const t = Math.min(a.emergeProgress, 1);
 
             const islandY = islandGroup ? islandGroup.position.y : -1.5;
             const startPos = new THREE.Vector3(0.4, islandY + 7.2, 0.2);
             const apexPos = new THREE.Vector3(0.4, islandY + 17.0, 0.2);
 
-            if (t < 0.45) {
-                const subT = t / 0.45;
-                const easeSub = 1 - Math.pow(1 - subT, 2);
+            if (t < 0.3) {
+                // 0.0 〜 0.3：ふんわり上昇して頂点で一度ゆっくり減速
+                const subT = t / 0.3;
+                const easeSub = subT * subT * (3 - 2 * subT);
                 a.mesh.position.lerpVectors(startPos, apexPos, easeSub);
                 const s = THREE.MathUtils.lerp(a.startScale, 0.85, easeSub);
                 a.mesh.scale.setScalar(s);
-                a.mesh.rotation.y += delta * 1.6;
+                a.mesh.rotation.y += delta * 1.4;
             } else {
-                const subT = (t - 0.45) / 0.55;
-                const easeSub = 1 - Math.pow(1 - subT, 3);
+                // 0.3 〜 1.0：ゆっくり出発して、ゆっくり目標の雲へ着地
+                const subT = (t - 0.3) / 0.7;
+                const easeSub = subT * subT * (3 - 2 * subT);
                 a.mesh.position.lerpVectors(apexPos, a.targetPos, easeSub);
-                a.mesh.position.y += Math.sin(subT * Math.PI) * 2.2;
-                const s = THREE.MathUtils.lerp(
-                    a.startScale,
-                    a.targetScale,
-                    easeSub,
-                );
+                a.mesh.position.y += Math.sin(subT * Math.PI) * 3.0;
+                const s = THREE.MathUtils.lerp(0.85, a.targetScale, easeSub);
                 a.mesh.scale.setScalar(s);
             }
 
