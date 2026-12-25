@@ -1008,22 +1008,28 @@ function createSoapBubbleMaterial() {
     });
 }
 
+// フロストガラス＋パール風のツヤ・透明感がある惑星マテリアル
 function createGradientPlanetMaterial(topHex, bottomHex) {
     return new THREE.ShaderMaterial({
         uniforms: {
             uTopColor: { value: new THREE.Color(topHex) },
             uBottomColor: { value: new THREE.Color(bottomHex) },
             uLightDir: {
-                value: new THREE.Vector3(0.45, 0.75, 0.55).normalize(),
+                value: new THREE.Vector3(0.45, 0.78, 0.55).normalize(),
             },
         },
+        transparent: true,
+        depthWrite: false,
         vertexShader: `
       varying vec3 vNormal;
+      varying vec3 vViewDir;
       varying vec3 vLocalPos;
       void main() {
         vLocalPos = normalize(position);
-        vNormal = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - worldPos.xyz);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
     `,
         fragmentShader: `
@@ -1031,17 +1037,33 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
       uniform vec3 uBottomColor;
       uniform vec3 uLightDir;
       varying vec3 vNormal;
+      varying vec3 vViewDir;
       varying vec3 vLocalPos;
 
       void main() {
+        vec3 n = normalize(vNormal);
+        vec3 v = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndotv, 1.8);
+
         float grad = smoothstep(-0.85, 0.85, vLocalPos.y * 0.75 - vLocalPos.x * 0.35);
         vec3 baseCol = mix(uBottomColor, uTopColor, grad);
 
-        float diff = dot(normalize(vNormal), uLightDir) * 0.5 + 0.5;
-        float shade = mix(0.84, 1.1, pow(diff, 1.12));
+        // パールのような淡い虹色シフト
+        float iridPhase = n.x * 2.2 + n.y * 1.8 - n.z * 1.6;
+        vec3 irid = mix(vec3(1.0, 0.86, 0.92), vec3(0.84, 0.94, 1.0), sin(iridPhase) * 0.5 + 0.5);
+        vec3 col = mix(baseCol, irid, 0.28 + fresnel * 0.35);
 
-        vec3 rim = vec3(1.0, 0.96, 0.92) * pow(1.0 - clamp(abs(vNormal.z), 0.0, 1.0), 2.4) * 0.2;
-        gl_FragColor = vec4(baseCol * shade + rim, 1.0);
+        // ツヤのあるスペキュラハイライト
+        vec3 halfVec = normalize(uLightDir + v);
+        float spec = pow(max(dot(n, halfVec), 0.0), 36.0);
+        float softSpec = pow(max(dot(n, halfVec), 0.0), 8.0) * 0.18;
+
+        col = mix(col, vec3(1.0, 0.99, 0.98), fresnel * 0.78);
+        col += vec3(1.0) * (spec * 0.88 + softSpec);
+
+        float alpha = mix(0.62, 0.94, fresnel) + spec * 0.25;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.96));
       }
     `,
     });
@@ -1370,6 +1392,7 @@ function createDreamFloatingIsland() {
             new THREE.SphereGeometry(ps.r, 32, 24),
             createGradientPlanetMaterial(ps.topCol, ps.botCol),
         );
+        planetMesh.renderOrder = 3;
         pGroup.add(planetMesh);
 
         if (ps.hasMoonlet) {
@@ -2089,7 +2112,8 @@ function initDreamClusters() {
         const angle = i * 2.39996 + (Math.random() - 0.5) * 0.3;
         const t = (i + 0.5) / clusterCount;
         const dist = 34 + Math.sqrt(t) * (WORLD_MAX_RADIUS - 40);
-        const elevation = (Math.random() - 0.42) * 26.0;
+        // Y軸の上下のばらつきを拡大して立体的に配置
+        const elevation = (Math.random() - 0.45) * 58.0;
         dreamClusters.push({
             x: Math.cos(angle) * dist,
             z: Math.sin(angle) * dist,
