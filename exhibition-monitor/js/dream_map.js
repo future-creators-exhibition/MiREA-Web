@@ -1045,13 +1045,15 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
 function createFluffyCloudSeaMaterial() {
     return new THREE.ShaderMaterial({
         uniforms: {
-            uTopColor: { value: new THREE.Color(0xfffcf8) },
-            uMidColor: { value: new THREE.Color(0xf7eae2) },
-            uShadowColor: { value: new THREE.Color(0xe8d4ca) },
+            uTopColor: { value: new THREE.Color(0xfffdfa) },
+            uMidColor: { value: new THREE.Color(0xfaefe8) },
+            uShadowColor: { value: new THREE.Color(0xf0dfd6) },
             uLightDir: {
-                value: new THREE.Vector3(0.32, 0.88, 0.48).normalize(),
+                value: new THREE.Vector3(0.28, 0.92, 0.42).normalize(),
             },
         },
+        transparent: true,
+        depthWrite: false,
         vertexShader: `
       varying vec3 vWorldNormal;
       varying vec3 vViewDir;
@@ -1077,13 +1079,15 @@ function createFluffyCloudSeaMaterial() {
         vec3 v = normalize(vViewDir);
 
         float ndotl = dot(n, uLightDir) * 0.5 + 0.5;
-        vec3 col = mix(uShadowColor, uMidColor, smoothstep(0.18, 0.62, ndotl));
-        col = mix(col, uTopColor, smoothstep(0.56, 0.95, ndotl));
+        vec3 col = mix(uShadowColor, uMidColor, smoothstep(0.15, 0.65, ndotl));
+        col = mix(col, uTopColor, smoothstep(0.55, 0.98, ndotl));
 
-        float fresnel = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.2);
-        col = mix(col, vec3(1.0, 0.98, 0.96), fresnel * 0.48);
+        float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndotv, 1.8);
+        col = mix(col, vec3(1.0, 0.99, 0.98), fresnel * 0.78);
 
-        gl_FragColor = vec4(col, 1.0);
+        float alpha = smoothstep(0.0, 0.52, ndotv) * 0.88;
+        gl_FragColor = vec4(col, alpha);
       }
     `,
     });
@@ -1470,41 +1474,71 @@ function createMiniPuffCluster(material) {
 
 function createSmoothCloudSea(material) {
     const seaGroup = new THREE.Group();
-    const sphereGeo = new THREE.SphereGeometry(1, 28, 22);
+    const sphereGeo = new THREE.SphereGeometry(1, 24, 18);
 
+    // 浮島真下を支える芯（少し平たくワイドに）
     const core = new THREE.Mesh(sphereGeo, material);
-    core.position.set(0, -7.8, 0);
-    core.scale.set(11.5, 4.6, 11.5);
+    core.position.set(0, -7.2, 0);
+    core.scale.set(13.0, 3.8, 13.0);
     seaGroup.add(core);
 
-    const innerCount = 12;
-    for (let i = 0; i < innerCount; i++) {
-        const ang = (i / innerCount) * Math.PI * 2;
-        const rad = 8.8 + Math.sin(i * 2.1) * 1.4;
-        const r = 4.6 + Math.cos(i * 1.7) * 0.8;
-        const m = new THREE.Mesh(sphereGeo, material);
-        m.position.set(
-            Math.cos(ang) * rad,
-            -6.8 + Math.sin(i * 3.1) * 0.65,
-            Math.sin(ang) * rad,
-        );
-        m.scale.set(r * 1.08, r * 0.76, r * 1.08);
-        seaGroup.add(m);
-    }
+    // 規則的な花びら感をなくすため、角度・半径・サイズにランダム性を加えた多重レイヤー
+    const layers = [
+        {
+            count: 22,
+            minRad: 5.5,
+            maxRad: 11.5,
+            minR: 3.2,
+            maxR: 5.6,
+            baseY: -6.2,
+            yVar: 1.4,
+            squashY: 0.68,
+        },
+        {
+            count: 28,
+            minRad: 10.5,
+            maxRad: 16.5,
+            minR: 3.0,
+            maxR: 5.8,
+            baseY: -7.1,
+            yVar: 1.9,
+            squashY: 0.64,
+        },
+        {
+            count: 18,
+            minRad: 3.0,
+            maxRad: 13.0,
+            minR: 2.2,
+            maxR: 4.2,
+            baseY: -9.0,
+            yVar: 1.2,
+            squashY: 0.72,
+        },
+    ];
 
-    const outerCount = 16;
-    for (let i = 0; i < outerCount; i++) {
-        const ang = (i / outerCount) * Math.PI * 2 + 0.18;
-        const rad = 14.2 + Math.cos(i * 2.3) * 2.2;
-        const r = 5.4 + Math.sin(i * 1.9) * 1.1;
-        const m = new THREE.Mesh(sphereGeo, material);
-        m.position.set(
-            Math.cos(ang) * rad,
-            -7.9 + Math.cos(i * 2.7) * 0.85,
-            Math.sin(ang) * rad,
-        );
-        m.scale.set(r * 1.12, r * 0.72, r * 1.12);
-        seaGroup.add(m);
+    let seed = 42;
+    const pseudoRandom = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+    };
+
+    for (const layer of layers) {
+        for (let i = 0; i < layer.count; i++) {
+            const ang =
+                (i / layer.count) * Math.PI * 2 + (pseudoRandom() - 0.5) * 0.45;
+            const rad =
+                layer.minRad + pseudoRandom() * (layer.maxRad - layer.minRad);
+            const r = layer.minR + pseudoRandom() * (layer.maxR - layer.minR);
+            const y = layer.baseY + (pseudoRandom() - 0.5) * layer.yVar * 2;
+
+            const m = new THREE.Mesh(sphereGeo, material);
+            m.position.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+            const scaleX = r * (0.95 + pseudoRandom() * 0.35);
+            const scaleZ = r * (0.95 + pseudoRandom() * 0.35);
+            m.scale.set(scaleX, r * layer.squashY, scaleZ);
+            m.renderOrder = 1;
+            seaGroup.add(m);
+        }
     }
 
     return seaGroup;
