@@ -1008,7 +1008,7 @@ function createSoapBubbleMaterial() {
     });
 }
 
-// フロストガラス＋パール風のツヤ・透明感がある惑星マテリアル
+// フロストガラス＋パール風の、わざとらしくない柔らかい艶・透明感を持つ惑星マテリアル
 function createGradientPlanetMaterial(topHex, bottomHex) {
     return new THREE.ShaderMaterial({
         uniforms: {
@@ -1044,7 +1044,7 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
         vec3 n = normalize(vNormal);
         vec3 v = normalize(vViewDir);
         float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndotv, 1.8);
+        float fresnel = pow(1.0 - ndotv, 1.85);
 
         float grad = smoothstep(-0.85, 0.85, vLocalPos.y * 0.75 - vLocalPos.x * 0.35);
         vec3 baseCol = mix(uBottomColor, uTopColor, grad);
@@ -1052,18 +1052,18 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
         // パールのような淡い虹色シフト
         float iridPhase = n.x * 2.2 + n.y * 1.8 - n.z * 1.6;
         vec3 irid = mix(vec3(1.0, 0.86, 0.92), vec3(0.84, 0.94, 1.0), sin(iridPhase) * 0.5 + 0.5);
-        vec3 col = mix(baseCol, irid, 0.28 + fresnel * 0.35);
+        vec3 col = mix(baseCol, irid, 0.25 + fresnel * 0.3);
 
-        // ツヤのあるスペキュラハイライト
+        // 自然に広がる柔らかいハイライト（鋭い点ハイライトは抑える）
         vec3 halfVec = normalize(uLightDir + v);
-        float spec = pow(max(dot(n, halfVec), 0.0), 36.0);
-        float softSpec = pow(max(dot(n, halfVec), 0.0), 8.0) * 0.18;
+        float spec = pow(max(dot(n, halfVec), 0.0), 10.0) * 0.20;
+        float softSpec = pow(max(dot(n, halfVec), 0.0), 4.0) * 0.12;
 
-        col = mix(col, vec3(1.0, 0.99, 0.98), fresnel * 0.78);
-        col += vec3(1.0) * (spec * 0.88 + softSpec);
+        col = mix(col, vec3(1.0, 0.99, 0.98), fresnel * 0.58);
+        col += vec3(1.0) * (spec + softSpec);
 
-        float alpha = mix(0.62, 0.94, fresnel) + spec * 0.25;
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.96));
+        float alpha = mix(0.64, 0.92, fresnel) + spec * 0.15;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
       }
     `,
     });
@@ -1684,12 +1684,15 @@ function createMireaClusterClouds() {
 
     for (let i = 0; i < dreamClusters.length; i++) {
         const c = dreamClusters[i];
-        const scaleMult = 0.85 + (i % 4) * 0.16;
+        // 全体的に大きめにしつつ、サイズにしっかりバラつきを持たせる
+        const scaleMult = 1.15 + Math.random() * 1.2;
+        const yOffset = 3.2 + scaleMult * 0.9;
         const cloudMesh = createFloatingCloudPlatform(scaleMult, i + 1);
-        cloudMesh.position.set(c.x, c.y - 3.6, c.z);
+        cloudMesh.position.set(c.x, c.y - yOffset, c.z);
         cloudMesh.rotation.y = Math.random() * Math.PI * 2;
         mireaClusterCloudsGroup.add(cloudMesh);
         c.cloudMesh = cloudMesh;
+        c.cloudYOffset = yOffset;
         c.cloudBobOffset = Math.random() * Math.PI * 2;
     }
 }
@@ -2123,6 +2126,7 @@ function initDreamClusters() {
             orbitSpeed:
                 (Math.random() > 0.5 ? 1 : -1) * (0.6 / Math.max(dist, 20)),
             cloudMesh: null,
+            cloudYOffset: 3.6,
             cloudBobOffset: 0,
         });
     }
@@ -3037,7 +3041,9 @@ function animate() {
         if (c.cloudMesh) {
             c.cloudMesh.position.set(
                 c.x,
-                c.y - 3.6 + Math.sin(elapsed * 0.7 + c.cloudBobOffset) * 0.45,
+                c.y -
+                    (c.cloudYOffset || 3.6) +
+                    Math.sin(elapsed * 0.7 + c.cloudBobOffset) * 0.45,
                 c.z,
             );
         }
