@@ -87,7 +87,10 @@ let islandSpawnKeepTimer = 0;
 
 let sharedCloudSeaMat = null;
 let sharedCloudPuffTex = null;
+let sharedSoapBubbleMat = null;
 let mireaClusterCloudsGroup = null;
+let mireaDistantSceneryGroup = null;
+let mireaDistantSceneryItems = [];
 
 let baseCloudTemplate = null;
 let cloudAvatars = [];
@@ -314,6 +317,7 @@ async function init() {
     createCelestialGridDome();
     createMireaAtmosphereEffects();
     createDreamFloatingIsland();
+    createMireaDistantScenery();
     createConnectionLinesObject();
     createYumetSparkleSystem();
     createYumetAtmosphereEffects();
@@ -1248,6 +1252,108 @@ function createIslandSpawnRipple() {
     return mesh;
 }
 
+// 遠景に淡いミニ気球＆ミニ浮島を散らして世界の広さを演出
+function createMireaDistantScenery() {
+    mireaDistantSceneryGroup = new THREE.Group();
+    mireaDistantSceneryGroup.visible = activeTab === "mirea";
+    scene.add(mireaDistantSceneryGroup);
+
+    mireaDistantSceneryItems = [];
+
+    if (!sharedCloudSeaMat) sharedCloudSeaMat = createFluffyCloudSeaMaterial();
+
+    const basketMat = new THREE.MeshStandardMaterial({
+        color: 0xcab0a8,
+        roughness: 0.75,
+        transparent: true,
+        opacity: 0.65,
+    });
+
+    const balloonColors = [
+        [0xffd6e0, 0xf2b5c8],
+        [0xd8d0ff, 0xbab0f0],
+        [0xffe6cc, 0xf0cbb0],
+        [0xcceeff, 0xa8d8f0],
+    ];
+
+    // 遠い空に浮かぶミニ気球
+    for (let i = 0; i < 6; i++) {
+        const angle = (i / 6) * Math.PI * 2 + 0.35;
+        const radius = 92 + (i % 3) * 28;
+        const baseY = 8 + (i % 2 === 0 ? 12 : -4) + Math.random() * 14;
+        const scale = 0.75 + Math.random() * 0.45;
+        const [topCol, botCol] = balloonColors[i % balloonColors.length];
+
+        const bGroup = new THREE.Group();
+        const env = new THREE.Mesh(
+            new THREE.SphereGeometry(2.0, 20, 16),
+            createGradientPlanetMaterial(topCol, botCol),
+        );
+        env.scale.set(1.0, 1.12, 1.0);
+        bGroup.add(env);
+
+        const basket = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.42, 0.34, 0.55, 10),
+            basketMat,
+        );
+        basket.position.y = -2.85;
+        bGroup.add(basket);
+
+        bGroup.position.set(
+            Math.cos(angle) * radius,
+            baseY,
+            Math.sin(angle) * radius,
+        );
+        bGroup.scale.setScalar(scale);
+        mireaDistantSceneryGroup.add(bGroup);
+
+        mireaDistantSceneryItems.push({
+            mesh: bGroup,
+            orbitAngle: angle,
+            orbitRadius: radius,
+            orbitSpeed:
+                (i % 2 === 0 ? 1 : -1) * (0.012 + Math.random() * 0.008),
+            baseY,
+            bobSpeed: 0.5 + Math.random() * 0.35,
+            phase: Math.random() * Math.PI * 2,
+        });
+    }
+
+    // 遠い空に浮かぶ小さな雲の島（シルエット的）
+    for (let i = 0; i < 5; i++) {
+        const angle = (i / 5) * Math.PI * 2 + 0.8;
+        const radius = 115 + (i % 2) * 32;
+        const baseY = -12 + i * 8 + (Math.random() - 0.5) * 6;
+        const island = createMiniPuffCluster(sharedCloudSeaMat);
+        const orb = new THREE.Mesh(
+            new THREE.SphereGeometry(1.15, 20, 16),
+            createGradientPlanetMaterial(0xfce6dc, 0xe8c4bc),
+        );
+        orb.position.set(0, 1.8, 0);
+        island.add(orb);
+
+        const scale = 2.2 + Math.random() * 1.3;
+        island.position.set(
+            Math.cos(angle) * radius,
+            baseY,
+            Math.sin(angle) * radius,
+        );
+        island.scale.setScalar(scale);
+        mireaDistantSceneryGroup.add(island);
+
+        mireaDistantSceneryItems.push({
+            mesh: island,
+            orbitAngle: angle,
+            orbitRadius: radius,
+            orbitSpeed:
+                (i % 2 === 0 ? -1 : 1) * (0.006 + Math.random() * 0.005),
+            baseY,
+            bobSpeed: 0.38 + Math.random() * 0.25,
+            phase: Math.random() * Math.PI * 2,
+        });
+    }
+}
+
 function loadIslandModel() {
     return new Promise((resolve) => {
         const loader = new GLTFLoader();
@@ -1357,6 +1463,7 @@ function createDreamFloatingIsland() {
 
     sharedCloudSeaMat = createFluffyCloudSeaMaterial();
     sharedCloudPuffTex = createBlurredCloudPuffTexture();
+    sharedSoapBubbleMat = createSoapBubbleMaterial();
 
     const ringConfigs = [
         { r: 14.5, y: -1.8, tiltX: 0.14, tiltZ: -0.08, opacity: 0.68 },
@@ -1556,7 +1663,6 @@ function createDreamFloatingIsland() {
     miniOrb.renderOrder = 3;
     islandMiniCloudIsland.add(miniOrb);
 
-    const bubbleMat = createSoapBubbleMaterial();
     const bubbleSpecs = [
         { x: -12.5, y: 8.2, z: 4.5, r: 1.05 },
         { x: -9.8, y: 6.5, z: 6.8, r: 0.65 },
@@ -1568,7 +1674,7 @@ function createDreamFloatingIsland() {
     for (const bs of bubbleSpecs) {
         const bMesh = new THREE.Mesh(
             new THREE.SphereGeometry(bs.r, 24, 18),
-            bubbleMat,
+            sharedSoapBubbleMat,
         );
         bMesh.position.set(bs.x, bs.y, bs.z);
         bMesh.renderOrder = 3;
@@ -1744,6 +1850,29 @@ function createFloatingCloudPlatform(scaleMult = 1.0, seedOffset = 1) {
         sp.scale.set(sSize * 1.25, sSize * 0.78, 1);
         sp.renderOrder = 2;
         group.add(sp);
+    }
+
+    // 浮島との統一感を出すための小さなシャボン玉
+    if (sharedSoapBubbleMat) {
+        for (let b = 0; b < 2; b++) {
+            const ang = rand() * Math.PI * 2;
+            const rad = (4.5 + rand() * 2.5) * scaleMult;
+            const bubble = new THREE.Mesh(
+                new THREE.SphereGeometry(
+                    (0.45 + rand() * 0.35) * scaleMult,
+                    16,
+                    12,
+                ),
+                sharedSoapBubbleMat,
+            );
+            bubble.position.set(
+                Math.cos(ang) * rad,
+                (1.8 + rand() * 2.8) * scaleMult,
+                Math.sin(ang) * rad,
+            );
+            bubble.renderOrder = 3;
+            group.add(bubble);
+        }
     }
 
     return group;
@@ -2188,11 +2317,18 @@ function initDreamClusters() {
     dreamClusters = [];
     const clusterCount = 14;
     for (let i = 0; i < clusterCount; i++) {
-        const angle = i * 2.39996 + (Math.random() - 0.5) * 0.3;
-        const t = (i + 0.5) / clusterCount;
-        const dist = 34 + Math.sqrt(t) * (WORLD_MAX_RADIUS - 40);
-        // Y軸の上下のばらつきを拡大して立体的に配置
-        const elevation = (Math.random() - 0.45) * 58.0;
+        const angle = i * 2.39996 + (Math.random() - 0.5) * 0.25;
+        let dist;
+        let elevation;
+        // 最初の4つはモニターの画面内に映りやすい中距離に配置して賑やかさを出す
+        if (i < 4) {
+            dist = 42 + i * 7.5;
+            elevation = (i % 2 === 0 ? 1 : -1) * (4.0 + Math.random() * 8.0);
+        } else {
+            const t = (i - 4 + 0.5) / (clusterCount - 4);
+            dist = 52 + Math.sqrt(t) * (WORLD_MAX_RADIUS - 58);
+            elevation = (Math.random() - 0.45) * 54.0;
+        }
         dreamClusters.push({
             x: Math.cos(angle) * dist,
             z: Math.sin(angle) * dist,
@@ -2539,6 +2675,9 @@ function applyYumetFocusVisibility(isYumetTab) {
     }
     if (mireaClusterCloudsGroup) {
         mireaClusterCloudsGroup.visible = !isYumetTab;
+    }
+    if (mireaDistantSceneryGroup) {
+        mireaDistantSceneryGroup.visible = !isYumetTab;
     }
     if (connectionLinesMesh) {
         connectionLinesMesh.visible = !isYumetTab;
@@ -3055,6 +3194,17 @@ function animate() {
                 0.55 + Math.sin(elapsed * 1.4) * 0.25;
         }
         updateMireaShootingStar(delta);
+
+        // 遠景のミニ気球＆ミニ浮島をゆっくり公転・浮遊
+        for (let i = 0; i < mireaDistantSceneryItems.length; i++) {
+            const item = mireaDistantSceneryItems[i];
+            item.orbitAngle += item.orbitSpeed * delta;
+            item.mesh.position.x = Math.cos(item.orbitAngle) * item.orbitRadius;
+            item.mesh.position.z = Math.sin(item.orbitAngle) * item.orbitRadius;
+            item.mesh.position.y =
+                item.baseY +
+                Math.sin(elapsed * item.bobSpeed + item.phase) * 1.4;
+        }
     }
 
     if (islandGroup) {
