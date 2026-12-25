@@ -42,7 +42,6 @@ const db = getFirestore(firebaseApp);
 const CLOUD_MODEL_PATH = "assets/models/cloud.glb";
 const ISLAND_MODEL_PATH = "assets/models/island.glb";
 const ISLAND_TARGET_SIZE = 26.0;
-// 塔の入り口を正面に向けるための角度調整（ラジアン）
 const ISLAND_MODEL_ROTATION_Y = -0.38;
 
 const CLOUD_BASE_SIZE = 5.0;
@@ -100,6 +99,18 @@ let activeTab = "mirea";
 let collectedDreams = [];
 let favoriteDreamIds = new Set();
 let lightboxCurrentDreamId = null;
+
+// ミレア背景用のキラキラ＆流れ星
+let mireaAmbientSparkles = null;
+let mireaShootingStarGroup = null;
+const mireaShootingStarState = {
+    active: false,
+    progress: 0,
+    duration: 2.2,
+    cooldown: 2.5,
+    startPos: new THREE.Vector3(),
+    endPos: new THREE.Vector3(),
+};
 
 let yumetSparkles = null;
 let yumetDistantCloudsGroup = null;
@@ -293,6 +304,7 @@ async function init() {
     setupLights();
     createAnimatedDreamSky();
     createCelestialGridDome();
+    createMireaAtmosphereEffects();
     createDreamFloatingIsland();
     createConnectionLinesObject();
     createYumetSparkleSystem();
@@ -618,8 +630,7 @@ function createCelestialGridDome() {
     }
 }
 
-function createYumetSparkleSystem() {
-    const maxSparkles = 12;
+function createStarSparkleTexture() {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 64;
@@ -634,7 +645,120 @@ function createYumetSparkleSystem() {
     ctx.quadraticCurveTo(32, 32, 32, 4);
     ctx.fill();
 
-    const texture = new THREE.CanvasTexture(canvas);
+    return new THREE.CanvasTexture(canvas);
+}
+
+// ミレアの背景全体に散らすキラキラ星屑＆流れ星
+function createMireaAtmosphereEffects() {
+    const sparkleTexture = createStarSparkleTexture();
+    const sparkleCount = 110;
+    const positions = new Float32Array(sparkleCount * 3);
+
+    for (let i = 0; i < sparkleCount; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const radius = 58 + Math.random() * 145;
+        positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+        positions[i * 3 + 1] = radius * Math.cos(phi);
+        positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+    }
+
+    const sparkleGeo = new THREE.BufferGeometry();
+    sparkleGeo.setAttribute(
+        "position",
+        new THREE.BufferAttribute(positions, 3),
+    );
+
+    const sparkleMat = new THREE.PointsMaterial({
+        map: sparkleTexture,
+        color: 0xfff8ff,
+        size: 3.4,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+    });
+
+    mireaAmbientSparkles = new THREE.Points(sparkleGeo, sparkleMat);
+    scene.add(mireaAmbientSparkles);
+
+    // ミレア背景用の流れ星
+    mireaShootingStarGroup = new THREE.Group();
+    const headMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 12, 12),
+        new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.92,
+        }),
+    );
+    const tailGeo = new THREE.ConeGeometry(0.32, 11.5, 12);
+    tailGeo.rotateZ(Math.PI / 2);
+    tailGeo.translate(-5.75, 0, 0);
+    const tailMesh = new THREE.Mesh(
+        tailGeo,
+        new THREE.MeshBasicMaterial({
+            color: 0xffd6ec,
+            transparent: true,
+            opacity: 0.55,
+            depthWrite: false,
+        }),
+    );
+    mireaShootingStarGroup.add(headMesh, tailMesh);
+    mireaShootingStarGroup.visible = false;
+    scene.add(mireaShootingStarGroup);
+}
+
+function updateMireaShootingStar(delta) {
+    if (!mireaShootingStarGroup) return;
+
+    if (!mireaShootingStarState.active) {
+        mireaShootingStarState.cooldown -= delta;
+        if (mireaShootingStarState.cooldown <= 0) {
+            mireaShootingStarState.active = true;
+            mireaShootingStarState.progress = 0;
+            mireaShootingStarState.duration = 1.9 + Math.random() * 0.9;
+
+            const dir = Math.random() > 0.5 ? 1 : -1;
+            const startY = 18 + Math.random() * 34;
+            const endY = startY - (14 + Math.random() * 14);
+            const zDepth = -58 - Math.random() * 55;
+
+            mireaShootingStarState.startPos.set(-dir * 78, startY, zDepth);
+            mireaShootingStarState.endPos.set(dir * 78, endY, zDepth);
+
+            mireaShootingStarGroup.position.copy(
+                mireaShootingStarState.startPos,
+            );
+            const angle = Math.atan2(
+                mireaShootingStarState.endPos.y -
+                    mireaShootingStarState.startPos.y,
+                mireaShootingStarState.endPos.x -
+                    mireaShootingStarState.startPos.x,
+            );
+            mireaShootingStarGroup.rotation.z = angle;
+            mireaShootingStarGroup.visible = true;
+        }
+    } else {
+        mireaShootingStarState.progress +=
+            delta / mireaShootingStarState.duration;
+        if (mireaShootingStarState.progress >= 1) {
+            mireaShootingStarState.active = false;
+            mireaShootingStarState.cooldown = 3.2 + Math.random() * 4.5;
+            mireaShootingStarGroup.visible = false;
+        } else {
+            mireaShootingStarGroup.position.lerpVectors(
+                mireaShootingStarState.startPos,
+                mireaShootingStarState.endPos,
+                mireaShootingStarState.progress,
+            );
+        }
+    }
+}
+
+function createYumetSparkleSystem() {
+    const maxSparkles = 12;
+    const texture = createStarSparkleTexture();
     const positions = new Float32Array(maxSparkles * 3);
 
     for (let i = 0; i < maxSparkles; i++) {
@@ -965,7 +1089,6 @@ function createFluffyCloudSeaMaterial() {
     });
 }
 
-// 城のあたりからポワッと広がる、世界観に馴染む柔らかい光のベール
 function createSoftCastleAuraSprite() {
     const canvas = document.createElement("canvas");
     canvas.width = 128;
@@ -1231,6 +1354,7 @@ function createDreamFloatingIsland() {
         });
     }
 
+    // 気球を丸みのあるフォルムに調整
     islandBalloonGroup = new THREE.Group();
     islandBalloonGroup.position.set(10.2, 9.2, 3.0);
     islandGroup.add(islandBalloonGroup);
@@ -1239,15 +1363,15 @@ function createDreamFloatingIsland() {
         new THREE.SphereGeometry(1.75, 24, 20),
         palePeachMat,
     );
-    balloonEnvelope.scale.set(0.95, 1.25, 0.95);
+    balloonEnvelope.scale.set(1.02, 1.05, 1.02);
     islandBalloonGroup.add(balloonEnvelope);
 
     for (let b = 0; b < 4; b++) {
         const stripe = new THREE.Mesh(
-            new THREE.TorusGeometry(1.68, 0.12, 8, 28),
+            new THREE.TorusGeometry(1.68, 0.11, 8, 28),
             b % 2 === 0 ? mutedRoseMat : milkyWallMat,
         );
-        stripe.scale.set(0.95, 1.25, 0.95);
+        stripe.scale.set(1.02, 1.05, 1.02);
         stripe.rotation.y = (b / 4) * Math.PI;
         islandBalloonGroup.add(stripe);
     }
@@ -1256,16 +1380,16 @@ function createDreamFloatingIsland() {
         new THREE.CylinderGeometry(0.45, 0.36, 0.55, 16),
         trunkTaupeMat,
     );
-    basket.position.y = -2.65;
+    basket.position.y = -2.35;
     islandBalloonGroup.add(basket);
 
     for (const rx of [-0.28, 0.28]) {
         for (const rz of [-0.28, 0.28]) {
             const rope = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.025, 0.025, 0.9, 6),
+                new THREE.CylinderGeometry(0.025, 0.025, 0.78, 6),
                 trunkTaupeMat,
             );
-            rope.position.set(rx, -2.15, rz);
+            rope.position.set(rx, -1.9, rz);
             islandBalloonGroup.add(rope);
         }
     }
@@ -1319,7 +1443,6 @@ function createDreamFloatingIsland() {
 
     islandGroup.add(createSmoothCloudSea(fluffyCloudSeaMat));
 
-    // アップロード時にふわっと灯る優しい光のオーラ
     islandAuraSprite = createSoftCastleAuraSprite();
     islandGroup.add(islandAuraSprite);
 
@@ -2146,6 +2269,13 @@ function applyYumetFocusVisibility(isYumetTab) {
     if (connectionLinesMesh) {
         connectionLinesMesh.visible = !isYumetTab;
     }
+    if (mireaAmbientSparkles) {
+        mireaAmbientSparkles.visible = !isYumetTab;
+    }
+    if (isYumetTab && mireaShootingStarGroup) {
+        mireaShootingStarGroup.visible = false;
+        mireaShootingStarState.active = false;
+    }
     if (yumetSparkles) {
         yumetSparkles.visible = isYumetTab;
     }
@@ -2644,6 +2774,15 @@ function animate() {
         outerGridLines.rotation.y = -elapsed * 0.01;
     }
 
+    if (activeTab === "mirea" || !isExploreMode) {
+        if (mireaAmbientSparkles) {
+            mireaAmbientSparkles.rotation.y = elapsed * 0.012;
+            mireaAmbientSparkles.material.opacity =
+                0.55 + Math.sin(elapsed * 1.4) * 0.25;
+        }
+        updateMireaShootingStar(delta);
+    }
+
     if (islandGroup) {
         islandGroup.position.y = -1.5 + Math.sin(elapsed * 0.65) * 0.65;
         islandGroup.rotation.y = Math.sin(elapsed * 0.18) * 0.14;
@@ -2651,7 +2790,6 @@ function animate() {
 
     if (islandSparklePoints) {
         islandSparklePoints.rotation.y = elapsed * 0.25;
-        // 夢の誕生時に星屑が少しだけ大きく・明るく瞬く
         islandSparklePoints.material.size =
             0.52 + islandSpawnGlowProgress * 0.24;
     }
