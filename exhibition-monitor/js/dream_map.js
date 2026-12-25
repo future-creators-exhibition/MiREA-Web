@@ -1042,12 +1042,44 @@ function createGradientPlanetMaterial(topHex, bottomHex) {
     });
 }
 
+// 縁を強くブラーした柔らかい雲パフ用テクスチャ
+function createBlurredCloudPuffTexture() {
+    const size = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+
+    ctx.clearRect(0, 0, size, size);
+
+    const drawSoftBlob = (cx, cy, r, alpha) => {
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        grad.addColorStop(0.0, `rgba(255, 252, 248, ${alpha})`);
+        grad.addColorStop(0.32, `rgba(255, 246, 240, ${alpha * 0.72})`);
+        grad.addColorStop(0.65, `rgba(252, 238, 232, ${alpha * 0.26})`);
+        grad.addColorStop(1.0, "rgba(255, 248, 244, 0.0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+    };
+
+    drawSoftBlob(size * 0.5, size * 0.52, size * 0.44, 0.65);
+    drawSoftBlob(size * 0.36, size * 0.56, size * 0.3, 0.45);
+    drawSoftBlob(size * 0.64, size * 0.54, size * 0.32, 0.45);
+    drawSoftBlob(size * 0.5, size * 0.4, size * 0.28, 0.4);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+}
+
 function createFluffyCloudSeaMaterial() {
     return new THREE.ShaderMaterial({
         uniforms: {
             uTopColor: { value: new THREE.Color(0xfffdfa) },
             uMidColor: { value: new THREE.Color(0xfaefe8) },
-            uShadowColor: { value: new THREE.Color(0xf0dfd6) },
+            uShadowColor: { value: new THREE.Color(0xf2e3db) },
             uLightDir: {
                 value: new THREE.Vector3(0.28, 0.92, 0.42).normalize(),
             },
@@ -1083,11 +1115,11 @@ function createFluffyCloudSeaMaterial() {
         col = mix(col, uTopColor, smoothstep(0.55, 0.98, ndotl));
 
         float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndotv, 1.8);
-        col = mix(col, vec3(1.0, 0.99, 0.98), fresnel * 0.78);
+        // 縁に向かって急激に透明化させてハードエッジを消す
+        float edgeFade = pow(smoothstep(0.0, 0.85, ndotv), 1.6);
+        col = mix(vec3(1.0, 0.99, 0.98), col, edgeFade);
 
-        float alpha = smoothstep(0.0, 0.52, ndotv) * 0.88;
-        gl_FragColor = vec4(col, alpha);
+        gl_FragColor = vec4(col, edgeFade * 0.52);
       }
     `,
     });
@@ -1476,45 +1508,11 @@ function createSmoothCloudSea(material) {
     const seaGroup = new THREE.Group();
     const sphereGeo = new THREE.SphereGeometry(1, 24, 18);
 
-    // 浮島真下を支える芯（少し平たくワイドに）
+    // 芯になる柔らかいボリューム（edgeFade強めで輪郭をぼかす）
     const core = new THREE.Mesh(sphereGeo, material);
     core.position.set(0, -7.2, 0);
-    core.scale.set(13.0, 3.8, 13.0);
+    core.scale.set(12.5, 3.6, 12.5);
     seaGroup.add(core);
-
-    // 規則的な花びら感をなくすため、角度・半径・サイズにランダム性を加えた多重レイヤー
-    const layers = [
-        {
-            count: 22,
-            minRad: 5.5,
-            maxRad: 11.5,
-            minR: 3.2,
-            maxR: 5.6,
-            baseY: -6.2,
-            yVar: 1.4,
-            squashY: 0.68,
-        },
-        {
-            count: 28,
-            minRad: 10.5,
-            maxRad: 16.5,
-            minR: 3.0,
-            maxR: 5.8,
-            baseY: -7.1,
-            yVar: 1.9,
-            squashY: 0.64,
-        },
-        {
-            count: 18,
-            minRad: 3.0,
-            maxRad: 13.0,
-            minR: 2.2,
-            maxR: 4.2,
-            baseY: -9.0,
-            yVar: 1.2,
-            squashY: 0.72,
-        },
-    ];
 
     let seed = 42;
     const pseudoRandom = () => {
@@ -1522,10 +1520,33 @@ function createSmoothCloudSea(material) {
         return (seed - 1) / 2147483646;
     };
 
+    const layers = [
+        {
+            count: 20,
+            minRad: 5.0,
+            maxRad: 11.2,
+            minR: 3.2,
+            maxR: 5.2,
+            baseY: -6.4,
+            yVar: 1.2,
+            squashY: 0.65,
+        },
+        {
+            count: 24,
+            minRad: 10.2,
+            maxRad: 16.0,
+            minR: 3.0,
+            maxR: 5.4,
+            baseY: -7.2,
+            yVar: 1.6,
+            squashY: 0.62,
+        },
+    ];
+
     for (const layer of layers) {
         for (let i = 0; i < layer.count; i++) {
             const ang =
-                (i / layer.count) * Math.PI * 2 + (pseudoRandom() - 0.5) * 0.45;
+                (i / layer.count) * Math.PI * 2 + (pseudoRandom() - 0.5) * 0.5;
             const rad =
                 layer.minRad + pseudoRandom() * (layer.maxRad - layer.minRad);
             const r = layer.minR + pseudoRandom() * (layer.maxR - layer.minR);
@@ -1533,12 +1554,36 @@ function createSmoothCloudSea(material) {
 
             const m = new THREE.Mesh(sphereGeo, material);
             m.position.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
-            const scaleX = r * (0.95 + pseudoRandom() * 0.35);
-            const scaleZ = r * (0.95 + pseudoRandom() * 0.35);
+            const scaleX = r * (0.95 + pseudoRandom() * 0.3);
+            const scaleZ = r * (0.95 + pseudoRandom() * 0.3);
             m.scale.set(scaleX, r * layer.squashY, scaleZ);
             m.renderOrder = 1;
             seaGroup.add(m);
         }
+    }
+
+    // 縁にブラーをかけた雲パフスプライトを大量に重ねて境界線を溶かす
+    const puffTexture = createBlurredCloudPuffTexture();
+    const puffSpriteCount = 65;
+
+    for (let i = 0; i < puffSpriteCount; i++) {
+        const ang = pseudoRandom() * Math.PI * 2;
+        const rad = Math.pow(pseudoRandom(), 0.72) * 19.5;
+        const y = -6.0 + (pseudoRandom() - 0.5) * 5.2;
+        const spriteSize = 9.5 + pseudoRandom() * 11.5;
+
+        const mat = new THREE.SpriteMaterial({
+            map: puffTexture,
+            color: i % 3 === 0 ? 0xfff8f5 : 0xfffdfa,
+            transparent: true,
+            opacity: 0.42 + pseudoRandom() * 0.32,
+            depthWrite: false,
+        });
+        const sprite = new THREE.Sprite(mat);
+        sprite.position.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+        sprite.scale.set(spriteSize * 1.25, spriteSize * 0.85, 1);
+        sprite.renderOrder = 2;
+        seaGroup.add(sprite);
     }
 
     return seaGroup;
