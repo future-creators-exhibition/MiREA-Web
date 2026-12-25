@@ -2143,18 +2143,20 @@ function spawnInitialClouds() {
         [0x94e5c4, 0x8cc8ff, 0xf3e8ff],
         [0xffa6d6, 0xb5b8ff, 0xffe8c2],
     ];
-    const initialCount = 34;
+    // 1つの雲の上に最低3体ずつ常駐させる（14雲 × 3 = 42体）
+    const perCluster = 3;
+    const totalCount = dreamClusters.length * perCluster;
 
-    for (let i = 0; i < initialCount; i++) {
+    for (let i = 0; i < totalCount; i++) {
         const pal = samplePalettes[i % samplePalettes.length];
-        const clusterIdx = i % dreamClusters.length;
+        const clusterIdx = Math.floor(i / perCluster);
         const cluster = dreamClusters[clusterIdx];
 
         const localAngle = Math.random() * Math.PI * 2;
-        const localDist = 2.0 + Math.random() * 6.5;
+        const localDist = 1.6 + Math.random() * 4.5;
         const posX = cluster.x + Math.cos(localAngle) * localDist;
         const posZ = cluster.z + Math.sin(localAngle) * localDist;
-        const posY = cluster.y + (Math.random() - 0.25) * 2.2;
+        const posY = cluster.y + (Math.random() - 0.25) * 1.6;
 
         const { wrapper, bubbleSprite, myRing, youBadge, eyePivots } =
             createColoredCloudInstance(pal[0], false, pal);
@@ -2170,6 +2172,7 @@ function spawnInitialClouds() {
             eyePivots,
             dreamMeta: null,
             isMine: false,
+            isDummy: true,
             state: "FLOATING",
             emergeProgress: 1,
             clusterIndex: clusterIdx,
@@ -2215,6 +2218,7 @@ function spawnExistingUserCloud(dreamMeta, isMine = false) {
         eyePivots,
         dreamMeta,
         isMine,
+        isDummy: false,
         state: "FLOATING",
         emergeProgress: 1,
         clusterIndex: clusterIdx,
@@ -2240,7 +2244,8 @@ function spawnCloudFromIslandCastle(
     dreamMeta = null,
     isMine = false,
 ) {
-    islandSpawnKeepTimer = 2.8;
+    // 発光時間を短縮
+    islandSpawnKeepTimer = 1.1;
 
     const palette = dreamMeta
         ? dreamMeta.paletteHex
@@ -2272,6 +2277,7 @@ function spawnCloudFromIslandCastle(
         eyePivots,
         dreamMeta,
         isMine,
+        isDummy: false,
         state: "ISLAND_ASCEND",
         emergeProgress: 0,
         startScale: 0.24,
@@ -3015,13 +3021,13 @@ function animate() {
         islandSpawnGlowProgress = THREE.MathUtils.lerp(
             islandSpawnGlowProgress,
             1,
-            0.05,
+            0.09,
         );
     } else {
         islandSpawnGlowProgress = THREE.MathUtils.lerp(
             islandSpawnGlowProgress,
             0,
-            0.035,
+            0.06,
         );
     }
 
@@ -3093,7 +3099,8 @@ function updateCloudAvatars(delta, elapsed) {
         updateEyeBlink(a, elapsed);
 
         if (a.state === "ISLAND_ASCEND") {
-            a.emergeProgress += delta * 0.42;
+            // 射出スピードを少しゆっくりに調整
+            a.emergeProgress += delta * 0.22;
             const t = Math.min(a.emergeProgress, 1);
 
             const islandY = islandGroup ? islandGroup.position.y : -1.5;
@@ -3106,13 +3113,17 @@ function updateCloudAvatars(delta, elapsed) {
                 a.mesh.position.lerpVectors(startPos, apexPos, easeSub);
                 const s = THREE.MathUtils.lerp(a.startScale, 0.85, easeSub);
                 a.mesh.scale.setScalar(s);
-                a.mesh.rotation.y += delta * 2.2;
+                a.mesh.rotation.y += delta * 1.6;
             } else {
                 const subT = (t - 0.45) / 0.55;
                 const easeSub = 1 - Math.pow(1 - subT, 3);
                 a.mesh.position.lerpVectors(apexPos, a.targetPos, easeSub);
                 a.mesh.position.y += Math.sin(subT * Math.PI) * 2.2;
-                const s = THREE.MathUtils.lerp(0.85, a.targetScale, easeSub);
+                const s = THREE.MathUtils.lerp(
+                    a.startScale,
+                    a.targetScale,
+                    easeSub,
+                );
                 a.mesh.scale.setScalar(s);
             }
 
@@ -3123,7 +3134,8 @@ function updateCloudAvatars(delta, elapsed) {
             continue;
         }
 
-        if (Math.random() < 0.001) {
+        // ダミーは自分の雲から移動しないように固定して、常に各雲の上にユメットが残るようにする
+        if (!a.isDummy && Math.random() < 0.001) {
             a.clusterIndex = Math.floor(Math.random() * dreamClusters.length);
         }
 
@@ -3179,14 +3191,16 @@ function updateCloudAvatars(delta, elapsed) {
         a.vx += Math.cos(a.wanderAngle) * 0.0022;
         a.vz += Math.sin(a.wanderAngle) * 0.0022;
 
-        // 雲の足場の上に集まりやすいように少し引力範囲をタイトに調整
+        // ダミーは自分の雲から離れすぎないよう引き戻しを強める
         const dxCluster = myCluster.x - a.mesh.position.x;
         const dzCluster = myCluster.z - a.mesh.position.z;
         const distClusterSq = dxCluster * dxCluster + dzCluster * dzCluster;
-        if (distClusterSq > 36.0) {
+        const maxDistSq = a.isDummy ? 20.0 : 36.0;
+        if (distClusterSq > maxDistSq) {
             const invDist = 1 / Math.sqrt(distClusterSq);
-            a.vx += dxCluster * invDist * 0.0046;
-            a.vz += dzCluster * invDist * 0.0046;
+            const pullStrength = a.isDummy ? 0.0075 : 0.0046;
+            a.vx += dxCluster * invDist * pullStrength;
+            a.vz += dzCluster * invDist * pullStrength;
         }
 
         a.baseY = THREE.MathUtils.lerp(a.baseY, myCluster.y, 0.015);
