@@ -44,7 +44,7 @@ const ISLAND_MODEL_PATH = "assets/models/island.glb";
 const ISLAND_TARGET_SIZE = 26.0;
 const ISLAND_MODEL_ROTATION_Y = -0.38;
 
-const CLOUD_BASE_SIZE = 5.0;
+const CLOUD_BASE_SIZE = 3.8;
 const WORLD_MAX_RADIUS = 165;
 const MAX_COLLECTED_DREAMS = 10;
 
@@ -56,8 +56,8 @@ const COLLECT_INTERVAL_MS = 3 * 60 * 1000;
 const WORLD_RESET_TIMESTAMP = new Date("2026-12-14T12:49:00+09:00").getTime();
 const CLOUD_FRONT_YAW = -Math.PI / 2;
 
-const YUMET_CAM_OFFSET_Y = 3.8;
-const YUMET_CAM_OFFSET_Z = 16.8;
+const YUMET_CAM_OFFSET_Y = 3.2;
+const YUMET_CAM_OFFSET_Z = 14.2;
 
 const STORAGE_COLLECTED_KEY = "mirea_yumet_collected_v2";
 const STORAGE_FAVORITES_KEY = "mirea_yumet_favorites_v2";
