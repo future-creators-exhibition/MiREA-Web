@@ -78,6 +78,10 @@ let islandBubbles = [];
 let islandBalloonGroup = null;
 let islandMiniCloudIsland = null;
 let islandSparklePoints = null;
+let islandRisingMotes = null;
+let islandRisingMoteData = [];
+let islandSpawnRipple = null;
+let islandSpawnRippleProgress = 1;
 let islandSpawnGlowProgress = 0;
 let islandSpawnKeepTimer = 0;
 
@@ -1182,6 +1186,68 @@ function createSoftCastleAuraSprite() {
     return sprite;
 }
 
+// 浮島のお城まわりから常時ふわっと昇る光の粒
+function createIslandRisingMotes() {
+    const count = 28;
+    const positions = new Float32Array(count * 3);
+    islandRisingMoteData = [];
+
+    for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 2.0 + Math.random() * 8.5;
+        const y = -1.0 + Math.random() * 14.0;
+
+        positions[i * 3] = Math.cos(angle) * radius;
+        positions[i * 3 + 1] = y;
+        positions[i * 3 + 2] = Math.sin(angle) * radius;
+
+        islandRisingMoteData.push({
+            angle,
+            radius,
+            y,
+            speed: 0.7 + Math.random() * 1.1,
+            swaySpeed: 0.6 + Math.random() * 0.8,
+            phase: Math.random() * Math.PI * 2,
+        });
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+
+    const mat = new THREE.PointsMaterial({
+        map: createStarSparkleTexture(),
+        color: 0xfff6e8,
+        size: 1.05,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+    });
+
+    const points = new THREE.Points(geo, mat);
+    points.renderOrder = 4;
+    return points;
+}
+
+// 夢が生まれた瞬間に広がる波紋リング
+function createIslandSpawnRipple() {
+    const geo = new THREE.RingGeometry(1.6, 2.0, 64);
+    const mat = new THREE.MeshBasicMaterial({
+        color: 0xfff6ec,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(0.4, 7.6, 0.2);
+    mesh.visible = false;
+    mesh.renderOrder = 5;
+    return mesh;
+}
+
 function loadIslandModel() {
     return new Promise((resolve) => {
         const loader = new GLTFLoader();
@@ -1338,6 +1404,14 @@ function createDreamFloatingIsland() {
         }),
     );
     islandGroup.add(islandSparklePoints);
+
+    // 常時ふわっと昇る光の粒
+    islandRisingMotes = createIslandRisingMotes();
+    islandGroup.add(islandRisingMotes);
+
+    // 夢生成時の波紋リング
+    islandSpawnRipple = createIslandSpawnRipple();
+    islandGroup.add(islandSpawnRipple);
 
     const planetSpecs = [
         {
@@ -2244,8 +2318,9 @@ function spawnCloudFromIslandCastle(
     dreamMeta = null,
     isMine = false,
 ) {
-    // 発光時間を短縮
+    // 発光＆波紋リングをトリガー
     islandSpawnKeepTimer = 1.1;
+    islandSpawnRippleProgress = 0;
 
     const palette = dreamMeta
         ? dreamMeta.paletteHex
@@ -2993,13 +3068,46 @@ function animate() {
             0.52 + islandSpawnGlowProgress * 0.24;
     }
 
+    // 常時ふわっと昇る光の粒を更新
+    if (islandRisingMotes && islandRisingMoteData.length > 0) {
+        const posArr = islandRisingMotes.geometry.attributes.position.array;
+        for (let i = 0; i < islandRisingMoteData.length; i++) {
+            const m = islandRisingMoteData[i];
+            m.y += m.speed * delta;
+            if (m.y > 16.5) {
+                m.y = -1.5;
+                m.angle = Math.random() * Math.PI * 2;
+                m.radius = 2.0 + Math.random() * 8.5;
+            }
+            const swayAngle =
+                m.angle + Math.sin(elapsed * m.swaySpeed + m.phase) * 0.12;
+            posArr[i * 3] = Math.cos(swayAngle) * m.radius;
+            posArr[i * 3 + 1] = m.y;
+            posArr[i * 3 + 2] = Math.sin(swayAngle) * m.radius;
+        }
+        islandRisingMotes.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // 夢生成時の波紋リングを更新
+    if (islandSpawnRipple && islandSpawnRippleProgress < 1) {
+        islandSpawnRippleProgress += delta * 0.72;
+        const p = Math.min(islandSpawnRippleProgress, 1);
+        const easeOut = 1 - Math.pow(1 - p, 3);
+        islandSpawnRipple.visible = true;
+        islandSpawnRipple.scale.setScalar(1.0 + easeOut * 11.5);
+        islandSpawnRipple.material.opacity = (1 - p) * 0.78;
+        if (p >= 1) {
+            islandSpawnRipple.visible = false;
+        }
+    }
+
     if (islandBalloonGroup) {
-        islandBalloonGroup.position.y = 9.2 + Math.sin(elapsed * 1.1) * 0.65;
-        islandBalloonGroup.rotation.z = Math.sin(elapsed * 0.8) * 0.05;
+        islandBalloonGroup.position.y = 9.2 + Math.sin(elapsed * 1.1) * 0.9;
+        islandBalloonGroup.rotation.z = Math.sin(elapsed * 0.8) * 0.06;
     }
 
     if (islandMiniCloudIsland) {
-        islandMiniCloudIsland.position.y = 1.8 + Math.cos(elapsed * 0.9) * 0.45;
+        islandMiniCloudIsland.position.y = 1.8 + Math.cos(elapsed * 0.9) * 0.65;
     }
 
     for (let i = 0; i < islandOrbitingPlanets.length; i++) {
@@ -3067,12 +3175,14 @@ function animate() {
             clampCameraInsideDome();
         }
     } else {
-        camera.position.set(
-            Math.sin(elapsed * 0.16) * 5.0,
-            16.0 + Math.cos(elapsed * 0.22) * 1.2,
-            48.0,
-        );
-        camera.lookAt(0, 1.5, 0);
+        // 展示モニター用：少し引き＋ローアングルから正面±約26°でゆっくり回り込む
+        const orbitYaw = Math.sin(elapsed * 0.14) * 0.45;
+        const camRadius = 56.0 + Math.sin(elapsed * 0.09) * 3.0;
+        const camX = Math.sin(orbitYaw) * camRadius;
+        const camZ = Math.cos(orbitYaw) * camRadius;
+        const camY = 10.5 + Math.cos(elapsed * 0.18) * 1.8;
+        camera.position.set(camX, camY, camZ);
+        camera.lookAt(0, 3.2, 0);
     }
 
     renderer.render(scene, camera);
