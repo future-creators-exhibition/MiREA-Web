@@ -1262,20 +1262,26 @@ function createDreamFloatingIsland() {
         roughness: 0.62,
         metalness: 0.02,
     });
-    const palePeachMat = new THREE.MeshStandardMaterial({
-        color: 0xf4d6cb,
-        roughness: 0.64,
-        metalness: 0.02,
+    const glossyBalloonMat = new THREE.MeshPhysicalMaterial({
+        color: 0xf7d8ce,
+        roughness: 0.16,
+        metalness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.12,
     });
-    const mutedRoseMat = new THREE.MeshStandardMaterial({
-        color: 0xe2b7ae,
-        roughness: 0.56,
-        metalness: 0.03,
+    const glossyRoseStripeMat = new THREE.MeshPhysicalMaterial({
+        color: 0xe6b6ad,
+        roughness: 0.2,
+        metalness: 0.05,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.15,
     });
-    const peachSakuraMat = new THREE.MeshStandardMaterial({
-        color: 0xf2c8be,
-        roughness: 0.6,
-        metalness: 0.02,
+    const glossyMilkyStripeMat = new THREE.MeshPhysicalMaterial({
+        color: 0xfff8f1,
+        roughness: 0.2,
+        metalness: 0.04,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.15,
     });
     const trunkTaupeMat = new THREE.MeshStandardMaterial({
         color: 0xbca098,
@@ -1420,22 +1426,22 @@ function createDreamFloatingIsland() {
         });
     }
 
-    // 気球を丸みのあるフォルムに調整
+    // 気球をツヤ感のあるバルーン質感に調整
     islandBalloonGroup = new THREE.Group();
     islandBalloonGroup.position.set(10.2, 9.2, 3.0);
     islandGroup.add(islandBalloonGroup);
 
     const balloonEnvelope = new THREE.Mesh(
-        new THREE.SphereGeometry(1.75, 24, 20),
-        palePeachMat,
+        new THREE.SphereGeometry(1.75, 28, 24),
+        glossyBalloonMat,
     );
     balloonEnvelope.scale.set(1.02, 1.05, 1.02);
     islandBalloonGroup.add(balloonEnvelope);
 
     for (let b = 0; b < 4; b++) {
         const stripe = new THREE.Mesh(
-            new THREE.TorusGeometry(1.68, 0.11, 8, 28),
-            b % 2 === 0 ? mutedRoseMat : milkyWallMat,
+            new THREE.TorusGeometry(1.68, 0.11, 10, 32),
+            b % 2 === 0 ? glossyRoseStripeMat : glossyMilkyStripeMat,
         );
         stripe.scale.set(1.02, 1.05, 1.02);
         stripe.rotation.y = (b / 4) * Math.PI;
@@ -1460,6 +1466,7 @@ function createDreamFloatingIsland() {
         }
     }
 
+    // ミニ雲の島：幹をなくして、丸い球体だけふんわり浮かせた
     islandMiniCloudIsland = new THREE.Group();
     islandMiniCloudIsland.position.set(14.8, 1.8, 2.2);
     islandGroup.add(islandMiniCloudIsland);
@@ -1467,19 +1474,13 @@ function createDreamFloatingIsland() {
     const miniBaseCloud = createMiniPuffCluster(sharedCloudSeaMat);
     islandMiniCloudIsland.add(miniBaseCloud);
 
-    const miniTrunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.24, 1.3, 12),
-        trunkTaupeMat,
+    const miniOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.95, 28, 24),
+        createGradientPlanetMaterial(0xf7d8ce, 0xe3b3aa),
     );
-    miniTrunk.position.set(0.25, 1.1, 0);
-    islandMiniCloudIsland.add(miniTrunk);
-
-    const miniCanopy = new THREE.Mesh(
-        new THREE.SphereGeometry(0.85, 16, 14),
-        peachSakuraMat,
-    );
-    miniCanopy.position.set(0.25, 2.05, 0);
-    islandMiniCloudIsland.add(miniCanopy);
+    miniOrb.position.set(0.15, 1.65, 0);
+    miniOrb.renderOrder = 3;
+    islandMiniCloudIsland.add(miniOrb);
 
     const bubbleMat = createSoapBubbleMaterial();
     const bubbleSpecs = [
@@ -1529,6 +1530,7 @@ function createMiniPuffCluster(material) {
         const m = new THREE.Mesh(geo, material);
         m.position.set(p.x, p.y, p.z);
         m.scale.set(p.r * 1.1, p.r * 0.85, p.r);
+        m.renderOrder = 1;
         group.add(m);
     }
     return group;
